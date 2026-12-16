@@ -47,7 +47,7 @@ Backend cho hệ thống **quản lý cho thuê lại nhà/phòng (sub-leasing)*
 
 ## Công nghệ sử dụng
 
-- **Java 21**, **Spring Boot 4** (Web, Data JPA, Security, Validation, WebSocket)
+- **Java 25 (LTS)**, **Spring Boot 4** (Web, Data JPA, Security, Validation, WebSocket)
 - **PostgreSQL** (Hibernate `ddl-auto: update` tự tạo/cập nhật bảng)
 - **JWT** (jjwt) cho xác thực
 - **MapStruct**, **Lombok**
@@ -94,7 +94,7 @@ slms2026/
 
 | Phần mềm | Phiên bản |
 |---|---|
-| JDK | 21 |
+| JDK | 25 |
 | PostgreSQL | 14 trở lên (hoặc chạy bằng Docker) |
 | Git | bất kỳ |
 | Maven | không bắt buộc, project có sẵn Maven Wrapper (`mvnw`) |
@@ -169,7 +169,7 @@ Hoặc build ra file JAR rồi chạy:
 java -jar target/slms2026-0.0.1-SNAPSHOT.jar
 ```
 
-Mở IntelliJ IDEA cũng được: import project dạng Maven, chọn JDK 21, chạy class `Slms2026Application`.
+Mở IntelliJ IDEA cũng được: import project dạng Maven, chọn JDK 25, chạy class `Slms2026Application`.
 
 ### 6. Kiểm tra
 
@@ -203,7 +203,7 @@ psql -h localhost -U slms -d slms2026 -f scripts/capstone-defense-demo-cleanup.s
 
 ## Triển khai bằng Docker (VPS)
 
-`Dockerfile` build 2 giai đoạn: Maven build JAR, sau đó chạy bằng JRE 21. Heap giới hạn `-Xmx1g`, timezone `Asia/Ho_Chi_Minh`.
+`Dockerfile` build 2 giai đoạn: Maven build JAR, sau đó chạy bằng JRE 25. Heap giới hạn `-Xmx1g`, timezone `Asia/Ho_Chi_Minh`.
 
 ### Lần đầu
 
