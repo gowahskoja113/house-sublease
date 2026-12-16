@@ -28,6 +28,7 @@
     <properties>
         <java.version>25</java.version>
         <lombok.version>1.18.40</lombok.version>
+        <postgresql.version>42.7.12</postgresql.version>
     </properties>
 
     <dependencies>
