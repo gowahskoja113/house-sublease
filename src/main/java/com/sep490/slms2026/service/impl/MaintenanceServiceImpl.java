@@ -1,12 +1,8 @@
 package com.sep490.slms2026.service.impl;
 
-import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import com.sep490.slms2026.dto.request.*;
-import com.sep490.slms2026.dto.response.EquipmentResponse;
 import com.sep490.slms2026.dto.response.MaintenanceDashboardResponse;
-import com.sep490.slms2026.dto.response.MaintenancePhotoHistoryResponse;
 import com.sep490.slms2026.dto.response.MaintenanceRequestResponse;
-import com.sep490.slms2026.dto.response.MaintenanceTimelineResponse;
 import com.sep490.slms2026.dto.response.ManagerAvailabilitySlotResponse;
 import com.sep490.slms2026.dto.response.OutstandingDamageResponse;
 import com.sep490.slms2026.dto.response.TenantInvoiceResponse;
@@ -22,14 +18,15 @@ import com.sep490.slms2026.service.MaintenanceService;
 import com.sep490.slms2026.service.PropertyImageStorage;
 import com.sep490.slms2026.service.RealtimeEventService;
 import com.sep490.slms2026.service.TenantPendingChargeService;
-import com.sep490.slms2026.service.UserPushTokenService;
+import com.sep490.slms2026.service.impl.maintenance.MaintenanceNotifier;
+import com.sep490.slms2026.service.impl.maintenance.MaintenanceResponseAssembler;
+import com.sep490.slms2026.util.VndFormat;
 import com.sep490.slms2026.util.EquipmentAssetCalculator;
 import jakarta.persistence.criteria.Predicate;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -71,9 +68,8 @@ public class MaintenanceServiceImpl implements MaintenanceService {
     private final EquipmentMaintenanceHistoryRepository equipmentHistoryRepository;
     private final TenantContractRepository tenantContractRepository;
     private final TenantRepository tenantRepository;
-    private final UserRepository userRepository;
-    private final NotificationRepository notificationRepository;
-    private final UserPushTokenService userPushTokenService;
+    private final MaintenanceNotifier notifier;
+    private final MaintenanceResponseAssembler responseAssembler;
     private final TenantPendingChargeService tenantPendingChargeService;
     private final RealtimeEventService realtimeEventService;
 
@@ -125,7 +121,7 @@ public class MaintenanceServiceImpl implements MaintenanceService {
             return cb.and(predicates.toArray(new Predicate[0]));
         };
 
-        return repository.findAll(spec, pageable).map(this::convertToResponse);
+        return repository.findAll(spec, pageable).map(responseAssembler::toResponse);
     }
 
     @Override
@@ -247,7 +243,7 @@ public class MaintenanceServiceImpl implements MaintenanceService {
         } else {
             locationLabel = "nguyên căn " + property.getPropertyName();
         }
-        notifyPropertyManager(req,
+        notifier.notifyPropertyManager(req,
                 "Yêu cầu bảo trì mới",
                 "Khách thuê " + user.getFullName() + ": \"" + title + "\" — "
                         + locationLabel + " (#" + req.getId() + "), hẹn "
@@ -256,7 +252,7 @@ public class MaintenanceServiceImpl implements MaintenanceService {
         realtimeEventService.publishMaintenanceEvent(req, RealtimeEventService.EVT_MAINTENANCE_CREATED);
         realtimeEventService.publishMaintenanceEvent(req, RealtimeEventService.EVT_MAINTENANCE_SCHEDULE_CHANGED);
 
-        return convertToResponse(req);
+        return responseAssembler.toResponse(req);
     }
 
     /**
@@ -289,14 +285,14 @@ public class MaintenanceServiceImpl implements MaintenanceService {
     @Override
     public Page<MaintenanceRequestResponse> getMyRequests(Pageable pageable) {
         CustomUserDetails user = SecurityUtils.requireCurrentUser();
-        return repository.findByTenantIdAndDeletedFalse(user.getId(), pageable).map(this::convertToResponse);
+        return repository.findByTenantIdAndDeletedFalse(user.getId(), pageable).map(responseAssembler::toResponse);
     }
 
     @Override
     public MaintenanceRequestResponse getRequestById(Long id) {
         MaintenanceRequest req = findActive(id);
         assertCanViewRequest(req);
-        return convertToResponse(req);
+        return responseAssembler.toResponse(req);
     }
 
     @Override
@@ -332,7 +328,7 @@ public class MaintenanceServiceImpl implements MaintenanceService {
             throw new ResourceNotFoundException("Không tìm thấy thiết bị ID=" + equipmentId);
         }
         return repository.findByEquipmentIdAndDeletedFalseOrderByCreatedAtDesc(equipmentId)
-                .stream().map(this::convertToResponse).collect(Collectors.toList());
+                .stream().map(responseAssembler::toResponse).collect(Collectors.toList());
     }
 
     @Override
@@ -383,7 +379,7 @@ public class MaintenanceServiceImpl implements MaintenanceService {
             repository.save(req);
             String note = repairAt != null ? "Manager duyệt [" + category + "], đặt lịch sửa " + repairAt : "Manager đánh dấu mang đi kiểm tra thêm";
             addTimeline(req, old, MaintenanceStatus.REPAIR_SCHEDULED, note);
-            notifyTenant(req,
+            notifier.notifyTenant(req,
                     "Yêu cầu bảo trì đã được duyệt — đã đặt lịch sửa",
                     "Yêu cầu #" + req.getId() + " \"" + req.getTitle()
                             + "\" đã duyệt. Lịch sửa: " + repairAt,
@@ -396,13 +392,13 @@ public class MaintenanceServiceImpl implements MaintenanceService {
             repository.save(req);
             addTimeline(req, old, MaintenanceStatus.IN_REPAIR,
                     "Manager duyệt yêu cầu [" + category + "], tiến hành sửa chữa ngay");
-            notifyTenant(req,
+            notifier.notifyTenant(req,
                     "Yêu cầu bảo trì đã được duyệt",
                     "Yêu cầu #" + req.getId() + " \"" + req.getTitle() + "\" đã được tiếp nhận, đang sửa chữa.",
                     "MAINTENANCE_APPROVED");
             realtimeEventService.publishMaintenanceEvent(req, RealtimeEventService.EVT_MAINTENANCE_APPROVED);
         }
-        return convertToResponse(req);
+        return responseAssembler.toResponse(req);
     }
 
     @Override
@@ -449,7 +445,7 @@ public class MaintenanceServiceImpl implements MaintenanceService {
             repository.save(req);
             addTimeline(req, old, MaintenanceStatus.PENDING_TENANT_REPAIR,
                     "Manager xác định lỗi tenant — giao tự sửa trước " + request.getSelfRepairDeadline());
-            notifyTenant(req,
+            notifier.notifyTenant(req,
                     "Yêu cầu bảo trì — lỗi do khách thuê",
                     "Lý do: " + req.getFaultReason() + ". Bạn cần tự sửa chữa trước "
                             + request.getSelfRepairDeadline()
@@ -470,7 +466,7 @@ public class MaintenanceServiceImpl implements MaintenanceService {
                 repository.save(req);
                 String note = request.getRepairAppointmentAt() != null ? "Manager xác định lỗi tenant — hẹn sửa lúc " + request.getRepairAppointmentAt() : "Manager đánh dấu mang thiết bị đi kiểm tra thêm";
                 addTimeline(req, old, MaintenanceStatus.REPAIR_SCHEDULED, note);
-                notifyTenant(req,
+                notifier.notifyTenant(req,
                         "Yêu cầu bảo trì — lỗi do khách thuê",
                         "Lý do: " + req.getFaultReason() + ". Quản lý hẹn sửa lúc " + request.getRepairAppointmentAt(),
                         "MAINTENANCE_TENANT_FAULT");
@@ -483,7 +479,7 @@ public class MaintenanceServiceImpl implements MaintenanceService {
                 repository.save(req);
                 addTimeline(req, old, MaintenanceStatus.TENANT_FAULT,
                         "Manager xác định lỗi tenant — cần hẹn lịch sửa");
-                notifyTenant(req,
+                notifier.notifyTenant(req,
                         "Yêu cầu bảo trì — lỗi do khách thuê",
                         "Lý do: " + req.getFaultReason() + ". Manager sẽ sửa hộ. "
                                 + "Bạn sẽ nhận hóa đơn thanh toán sau khi hoàn tất.",
@@ -492,7 +488,7 @@ public class MaintenanceServiceImpl implements MaintenanceService {
         }
 
         realtimeEventService.publishMaintenanceEvent(req, RealtimeEventService.EVT_MAINTENANCE_REJECT_FAULT);
-        return convertToResponse(req);
+        return responseAssembler.toResponse(req);
     }
 
     @Override
@@ -526,17 +522,17 @@ public class MaintenanceServiceImpl implements MaintenanceService {
         repository.save(req);
         addTimeline(req, old, MaintenanceStatus.TENANT_FAULT,
                 "Manager báo lỗi do khách — chờ admin duyệt");
-        notifyAdmins(req,
+        notifier.notifyAdmins(req,
                 "Báo cáo lỗi do khách — cần duyệt",
                 "Phiếu #" + req.getId() + " \"" + req.getTitle() + "\": "
                         + req.getFaultReason(),
                 "MAINTENANCE_FAULT_REPORTED");
-        notifyTenant(req,
+        notifier.notifyTenant(req,
                 "Manager báo lỗi do khách thuê",
                 "Yêu cầu #" + req.getId() + " — đang chờ admin duyệt. Lý do: " + req.getFaultReason(),
                 "MAINTENANCE_FAULT_REPORTED");
         realtimeEventService.publishMaintenanceEvent(req, RealtimeEventService.EVT_MAINTENANCE_FAULT_REPORTED);
-        return convertToResponse(req);
+        return responseAssembler.toResponse(req);
     }
 
     @Override
@@ -583,12 +579,12 @@ public class MaintenanceServiceImpl implements MaintenanceService {
         if (req.getAdminReviewNote() != null) {
             reviewBody += " Ghi chú: " + req.getAdminReviewNote();
         }
-        notifyPropertyManager(req,
+        notifier.notifyPropertyManager(req,
                 Boolean.TRUE.equals(request.getApproved()) ? "Admin đã duyệt báo lỗi" : "Admin không duyệt báo lỗi",
                 reviewBody,
                 "MAINTENANCE_ADMIN_REVIEWED");
         realtimeEventService.publishMaintenanceEvent(req, RealtimeEventService.EVT_MAINTENANCE_ADMIN_REVIEWED);
-        return convertToResponse(req);
+        return responseAssembler.toResponse(req);
     }
 
     @Override
@@ -613,13 +609,13 @@ public class MaintenanceServiceImpl implements MaintenanceService {
         String note = request != null ? trimToNull(request.getNote()) : null;
         addTimeline(req, req.getStatus(), req.getStatus(),
                 "Khách thuê gửi bằng chứng đã tự sửa" + (note != null ? ": " + note : ""));
-        notifyPropertyManager(req,
+        notifier.notifyPropertyManager(req,
                 "Khách thuê đã gửi bằng chứng tự sửa",
                 "Yêu cầu #" + req.getId() + " — vui lòng kiểm tra và xác nhận.",
                 "MAINTENANCE_SELF_REPAIR_SUBMITTED");
         repository.save(req);
         realtimeEventService.publishMaintenanceEvent(req, RealtimeEventService.EVT_MAINTENANCE_SELF_REPAIR_SUBMITTED);
-        return convertToResponse(req);
+        return responseAssembler.toResponse(req);
     }
 
     @Override
@@ -649,12 +645,12 @@ public class MaintenanceServiceImpl implements MaintenanceService {
             String note = trimToNull(request.getNote());
             addTimeline(req, old, MaintenanceStatus.CLOSED,
                     "Manager xác nhận khách đã tự sửa xong" + (note != null ? ": " + note : ""));
-            notifyTenant(req,
+            notifier.notifyTenant(req,
                     "Tự sửa chữa đã được xác nhận",
                     "Yêu cầu #" + req.getId() + " — manager đã xác nhận bạn đã sửa xong.",
                     "MAINTENANCE_COMPLETED");
             realtimeEventService.publishMaintenanceEvent(req, RealtimeEventService.EVT_MAINTENANCE_VERIFY_REPAIR);
-            return convertToResponse(req);
+            return responseAssembler.toResponse(req);
         }
 
         req.setStatus(MaintenanceStatus.OUTSTANDING_DAMAGE);
@@ -663,13 +659,13 @@ public class MaintenanceServiceImpl implements MaintenanceService {
         String rejectNote = request != null ? trimToNull(request.getNote()) : null;
         addTimeline(req, old, MaintenanceStatus.OUTSTANDING_DAMAGE,
                 "Manager từ chối kết quả tự sửa / quá hạn" + (rejectNote != null ? ": " + rejectNote : ""));
-        notifyTenant(req,
+        notifier.notifyTenant(req,
                 "Tự sửa chữa chưa đạt",
                 "Yêu cầu #" + req.getId() + " — chi phí ước tính "
                         + req.getEstimatedDamageAmount() + "đ sẽ được xử lý khi checkout.",
                 "MAINTENANCE_SELF_REPAIR_OVERDUE");
         realtimeEventService.publishMaintenanceEvent(req, RealtimeEventService.EVT_MAINTENANCE_VERIFY_REPAIR);
-        return convertToResponse(req);
+        return responseAssembler.toResponse(req);
     }
 
     @Override
@@ -716,7 +712,7 @@ public class MaintenanceServiceImpl implements MaintenanceService {
         repository.save(req);
         addTimeline(req, req.getStatus(), req.getStatus(), "Manager nhập chi phí dự kiến, tạo hoá đơn tạm tính (chờ thanh toán)");
         
-        MaintenanceRequestResponse response = convertToResponse(req);
+        MaintenanceRequestResponse response = responseAssembler.toResponse(req);
         response.setIssuedInvoice(issuedInvoice);
         return response;
     }
@@ -787,7 +783,7 @@ public class MaintenanceServiceImpl implements MaintenanceService {
         addTimeline(req, old, MaintenanceStatus.CLOSED, handoverNote);
         notifyAfterWorkDone(req, unpaidCharge);
 
-        MaintenanceRequestResponse response = convertToResponse(req);
+        MaintenanceRequestResponse response = responseAssembler.toResponse(req);
         if (issuedInvoice != null) {
             response.setIssuedInvoice(issuedInvoice);
         }
@@ -879,7 +875,7 @@ public class MaintenanceServiceImpl implements MaintenanceService {
         addTimeline(req, old, MaintenanceStatus.CLOSED, note);
         notifyAfterWorkDone(req, unpaidCharge);
 
-        MaintenanceRequestResponse response = convertToResponse(req);
+        MaintenanceRequestResponse response = responseAssembler.toResponse(req);
         if (issuedInvoice != null) {
             response.setIssuedInvoice(issuedInvoice);
         }
@@ -906,7 +902,7 @@ public class MaintenanceServiceImpl implements MaintenanceService {
             repository.save(req);
             addTimeline(req, old, MaintenanceStatus.CLOSED,
                     "Tenant đã thanh toán hoá đơn — đóng phiếu bảo trì");
-            notifyTenant(req,
+            notifier.notifyTenant(req,
                     "Bảo trì đã hoàn tất — " + req.getTitle(),
                     "Yêu cầu #" + req.getId() + " đã đóng sau khi thanh toán hoá đơn.",
                     "MAINTENANCE_COMPLETED");
@@ -950,7 +946,7 @@ public class MaintenanceServiceImpl implements MaintenanceService {
         }
         addTimeline(req, old, MaintenanceStatus.CANCELLED, timelineNote);
         if (!tenantSelfCancel) {
-            notifyTenant(req,
+            notifier.notifyTenant(req,
                     "Yêu cầu bảo trì đã bị huỷ",
                     "Yêu cầu #" + req.getId() + " \"" + req.getTitle() + "\" đã bị huỷ."
                             + (isBlank(timelineNote) ? "" : " Lý do: " + timelineNote),
@@ -958,7 +954,7 @@ public class MaintenanceServiceImpl implements MaintenanceService {
             realtimeEventService.publishMaintenanceEvent(req,
                     RealtimeEventService.EVT_MAINTENANCE_CANCELLED_BY_MANAGER);
         } else {
-            notifyPropertyManager(req,
+            notifier.notifyPropertyManager(req,
                     "Khách thuê đã huỷ yêu cầu bảo trì",
                     "Yêu cầu #" + req.getId() + " \"" + req.getTitle() + "\" đã bị khách huỷ."
                             + (isBlank(timelineNote) ? "" : " Lý do: " + timelineNote),
@@ -966,7 +962,7 @@ public class MaintenanceServiceImpl implements MaintenanceService {
             realtimeEventService.publishMaintenanceEvent(req,
                     RealtimeEventService.EVT_MAINTENANCE_CANCELLED_BY_TENANT);
         }
-        return convertToResponse(req);
+        return responseAssembler.toResponse(req);
     }
 
     /**
@@ -1023,7 +1019,7 @@ public class MaintenanceServiceImpl implements MaintenanceService {
         assertCanUploadPhotos(req, type);
         List<String> newUrls = storeFiles(id, files);
         if (newUrls.isEmpty()) {
-            return convertToResponse(req);
+            return responseAssembler.toResponse(req);
         }
 
         MaintenancePhotoType photoType = parsePhotoType(type);
@@ -1035,7 +1031,7 @@ public class MaintenanceServiceImpl implements MaintenanceService {
         }
         appendPhotoHistory(req, photoType, newUrls);
         repository.save(req);
-        return convertToResponse(req);
+        return responseAssembler.toResponse(req);
     }
 
     @Override
@@ -1074,7 +1070,7 @@ public class MaintenanceServiceImpl implements MaintenanceService {
         }
 
         repository.save(req);
-        return convertToResponse(req);
+        return responseAssembler.toResponse(req);
     }
 
     @Override
@@ -1104,7 +1100,7 @@ public class MaintenanceServiceImpl implements MaintenanceService {
                                     && user.getId().equals(m.getProperty().getOperationManagerId()))
                             .orElse(false);
                 })
-                .map(this::toOutstandingDamageResponse)
+                .map(responseAssembler::toOutstandingDamageResponse)
                 .collect(Collectors.toList());
     }
 
@@ -1123,12 +1119,12 @@ public class MaintenanceServiceImpl implements MaintenanceService {
                 createOutstandingDamageRecord(req);
                 addTimeline(req, old, MaintenanceStatus.OUTSTANDING_DAMAGE,
                         "Quá hạn tự sửa — ghi nhận thiệt hại chờ checkout");
-                notifyTenant(req,
+                notifier.notifyTenant(req,
                         "Quá hạn tự sửa chữa",
                         "Yêu cầu #" + req.getId() + " — chi phí ước tính "
                                 + req.getEstimatedDamageAmount() + "đ sẽ được xử lý khi checkout.",
                         "MAINTENANCE_SELF_REPAIR_OVERDUE");
-                notifyPropertyManager(req,
+                notifier.notifyPropertyManager(req,
                         "Khách thuê quá hạn tự sửa",
                         "Yêu cầu #" + req.getId() + " đã quá hạn tự sửa.",
                         "MAINTENANCE_SELF_REPAIR_OVERDUE");
@@ -1152,7 +1148,7 @@ public class MaintenanceServiceImpl implements MaintenanceService {
                 createOutstandingDamageRecord(req);
                 addTimeline(req, old, MaintenanceStatus.OUTSTANDING_DAMAGE,
                         "Quá hạn bàn giao chưa thanh toán — ghi nhận thiệt hại chờ checkout");
-                notifyTenant(req,
+                notifier.notifyTenant(req,
                         "Quá hạn thanh toán phí sửa chữa",
                         "Yêu cầu #" + req.getId() + " — chi phí "
                                 + req.getInvoiceAmount() + "đ sẽ được xử lý khi checkout.",
@@ -1190,16 +1186,16 @@ public class MaintenanceServiceImpl implements MaintenanceService {
         repository.save(req);
         addTimeline(req, old, old,
                 "Đổi lịch hẹn xem: " + previous + " → " + request.getVisitAppointmentAt());
-        notifyPropertyManager(req,
+        notifier.notifyPropertyManager(req,
                 "Đổi lịch hẹn xem bảo trì",
                 "Yêu cầu #" + req.getId() + " đổi lịch xem sang " + request.getVisitAppointmentAt(),
                 "MAINTENANCE_SCHEDULE_CHANGED");
-        notifyTenant(req,
+        notifier.notifyTenant(req,
                 "Đổi lịch hẹn xem bảo trì",
                 "Yêu cầu #" + req.getId() + " đổi lịch xem sang " + request.getVisitAppointmentAt(),
                 "MAINTENANCE_SCHEDULE_CHANGED");
         realtimeEventService.publishMaintenanceEvent(req, RealtimeEventService.EVT_MAINTENANCE_SCHEDULE_CHANGED);
-        return convertToResponse(req);
+        return responseAssembler.toResponse(req);
     }
 
     @Override
@@ -1209,19 +1205,19 @@ public class MaintenanceServiceImpl implements MaintenanceService {
         requireManagerAccess(req);
         requireStatus(req, MaintenanceStatus.OPEN);
         if (req.getVisitArrivalConfirmedAt() != null) {
-            return convertToResponse(req);
+            return responseAssembler.toResponse(req);
         }
         assertQrMatchesEquipment(req, request != null ? request.getQrCode() : null);
         req.setVisitArrivalConfirmedAt(LocalDateTime.now(VN_ZONE));
         repository.save(req);
         addTimeline(req, MaintenanceStatus.OPEN, MaintenanceStatus.OPEN,
                 "Manager quét QR — bắt đầu xử lý tại hiện trường");
-        notifyTenant(req,
+        notifier.notifyTenant(req,
                 "Manager đã tới xem sự cố",
                 "Yêu cầu #" + req.getId() + " — quản lý đã xác nhận có mặt.",
                 "MAINTENANCE_SCHEDULE_CHANGED");
         realtimeEventService.publishMaintenanceEvent(req, RealtimeEventService.EVT_MAINTENANCE_SCHEDULE_CHANGED);
-        return convertToResponse(req);
+        return responseAssembler.toResponse(req);
     }
 
     @Override
@@ -1263,7 +1259,7 @@ public class MaintenanceServiceImpl implements MaintenanceService {
             note += " (dự kiến trả: " + req.getExpectedReturnAt() + ")";
         }
         addTimeline(req, old, MaintenanceStatus.REPAIR_SCHEDULED, note);
-        notifyTenant(req,
+        notifier.notifyTenant(req,
                 "Thiết bị đang được mang đi kiểm tra",
                 "Yêu cầu #" + req.getId() + " \"" + req.getTitle()
                         + "\" — quản lý mang thiết bị đi kiểm tra thêm."
@@ -1271,7 +1267,7 @@ public class MaintenanceServiceImpl implements MaintenanceService {
                         ? " Dự kiến trả khoảng: " + req.getExpectedReturnAt() : ""),
                 "MAINTENANCE_SCHEDULE_CHANGED");
         realtimeEventService.publishMaintenanceEvent(req, RealtimeEventService.EVT_MAINTENANCE_SCHEDULE_CHANGED);
-        return convertToResponse(req);
+        return responseAssembler.toResponse(req);
     }
 
     @Override
@@ -1360,7 +1356,7 @@ public class MaintenanceServiceImpl implements MaintenanceService {
                 addTimeline(req, old, MaintenanceStatus.REPAIR_SCHEDULED,
                         "Chẩn đoán: hao mòn tự nhiên — " + amountNote
                                 + (repairAt != null ? ", hẹn giao " + repairAt : ""));
-                notifyTenant(req,
+                notifier.notifyTenant(req,
                         "Đã có kết quả kiểm tra — công ty chịu chi phí",
                         "Yêu cầu #" + req.getId() + " xác định hao mòn tự nhiên. Lịch giao/sửa: " + repairAt,
                         "MAINTENANCE_APPROVED");
@@ -1372,13 +1368,13 @@ public class MaintenanceServiceImpl implements MaintenanceService {
                 repository.save(req);
                 addTimeline(req, old, MaintenanceStatus.IN_REPAIR,
                         "Chẩn đoán: hao mòn tự nhiên — sửa ngay, " + amountNote);
-                notifyTenant(req,
+                notifier.notifyTenant(req,
                         "Yêu cầu bảo trì đã được duyệt",
                         "Yêu cầu #" + req.getId() + " \"" + req.getTitle() + "\" — hao mòn tự nhiên, đang sửa chữa.",
                         "MAINTENANCE_APPROVED");
                 realtimeEventService.publishMaintenanceEvent(req, RealtimeEventService.EVT_MAINTENANCE_APPROVED);
             }
-            return convertToResponse(req);
+            return responseAssembler.toResponse(req);
         }
 
         // TENANT_MISUSE
@@ -1420,7 +1416,7 @@ public class MaintenanceServiceImpl implements MaintenanceService {
                 addTimeline(req, old, MaintenanceStatus.REPAIR_SCHEDULED,
                         "Chẩn đoán: lỗi khách — khách từ chối trả, công ty trả hộ. " + amountNote
                                 + (repairAt != null ? ", hẹn giao " + repairAt : ""));
-                notifyTenant(req,
+                notifier.notifyTenant(req,
                         "Kết quả kiểm tra — công ty tạm ứng chi phí",
                         "Yêu cầu #" + req.getId() + " xác định lỗi do sử dụng. Công ty tạm ứng sửa chữa.",
                         "MAINTENANCE_TENANT_FAULT");
@@ -1430,7 +1426,7 @@ public class MaintenanceServiceImpl implements MaintenanceService {
                 repository.save(req);
                 addTimeline(req, old, MaintenanceStatus.IN_REPAIR,
                         "Chẩn đoán: lỗi khách — khách từ chối trả, công ty trả hộ. Sửa ngay, " + amountNote);
-                notifyTenant(req,
+                notifier.notifyTenant(req,
                         "Công ty tạm ứng chi phí sửa chữa",
                         "Yêu cầu #" + req.getId() + " — lỗi do sử dụng, công ty tạm ứng sửa chữa.",
                         "MAINTENANCE_TENANT_FAULT");
@@ -1439,7 +1435,7 @@ public class MaintenanceServiceImpl implements MaintenanceService {
             if (req.getStatus() == MaintenanceStatus.REPAIR_SCHEDULED) {
                 realtimeEventService.publishMaintenanceEvent(req, RealtimeEventService.EVT_MAINTENANCE_SCHEDULE_CHANGED);
             }
-            return convertToResponse(req);
+            return responseAssembler.toResponse(req);
         }
 
         // Khách đồng ý trả — sửa trước, lập hoá đơn 1 lần lúc complete()/handover() (không lập sớm tại diagnose).
@@ -1458,7 +1454,7 @@ public class MaintenanceServiceImpl implements MaintenanceService {
                 "Chẩn đoán: lỗi khách — khách đồng ý trả. " + amountNote
                         + (repairAt != null ? ", hẹn giao " + repairAt : "")
                         + " — hoá đơn sẽ lập sau khi hoàn tất sửa chữa");
-        notifyTenant(req,
+        notifier.notifyTenant(req,
                 "Yêu cầu bảo trì — lỗi do khách thuê",
                 "Lý do: " + req.getFaultReason()
                         + ". Quản lý sẽ tiến hành sửa chữa. Hoá đơn chi phí sẽ được gửi sau khi hoàn tất.",
@@ -1467,7 +1463,7 @@ public class MaintenanceServiceImpl implements MaintenanceService {
         if (req.getStatus() == MaintenanceStatus.REPAIR_SCHEDULED) {
             realtimeEventService.publishMaintenanceEvent(req, RealtimeEventService.EVT_MAINTENANCE_SCHEDULE_CHANGED);
         }
-        return convertToResponse(req);
+        return responseAssembler.toResponse(req);
     }
 
     /**
@@ -1522,7 +1518,7 @@ public class MaintenanceServiceImpl implements MaintenanceService {
         String propertyLabel = req.getProperty() != null && !isBlank(req.getProperty().getPropertyName())
                 ? req.getProperty().getPropertyName()
                 : "không rõ tòa";
-        notifyAdmins(req,
+        notifier.notifyAdmins(req,
                 "Thiết bị cần thay mới",
                 equipmentLabel + " — " + roomLabel + ", " + propertyLabel
                         + " đã được xác định cần thay mới (phiếu bảo trì #" + req.getId() + "). "
@@ -1553,14 +1549,14 @@ public class MaintenanceServiceImpl implements MaintenanceService {
 
         String titleSuffix = req.getTitle() != null ? " \"" + req.getTitle() + "\"" : "";
         if (unpaidCharge != null) {
-            notifyTenant(req,
+            notifier.notifyTenant(req,
                     "Thiết bị cần thay mới — vui lòng thanh toán",
                     "Yêu cầu #" + req.getId() + titleSuffix
                             + ": thiết bị hỏng không sửa được, cần thay mới. Vui lòng thanh toán khoản bồi thường "
-                            + formatVnd(unpaidCharge.getGrandTotal()) + "đ" + dueDateText(unpaidCharge) + ".",
+                            + VndFormat.format(unpaidCharge.getGrandTotal()) + "đ" + dueDateText(unpaidCharge) + ".",
                     "MAINTENANCE_COMPLETED");
         } else {
-            notifyTenant(req,
+            notifier.notifyTenant(req,
                     "Bảo trì đã kết thúc — " + req.getTitle(),
                     "Yêu cầu #" + req.getId() + titleSuffix
                             + ": thiết bị hỏng không sửa được, công ty chịu chi phí thay mới. "
@@ -1569,7 +1565,7 @@ public class MaintenanceServiceImpl implements MaintenanceService {
         }
         realtimeEventService.publishMaintenanceEvent(req, RealtimeEventService.EVT_MAINTENANCE_COMPLETED);
 
-        MaintenanceRequestResponse response = convertToResponse(req);
+        MaintenanceRequestResponse response = responseAssembler.toResponse(req);
         if (issuedInvoice != null) {
             response.setIssuedInvoice(issuedInvoice);
         }
@@ -1611,12 +1607,12 @@ public class MaintenanceServiceImpl implements MaintenanceService {
                 ? "Đổi lịch sửa: " + previous + " → " + request.getRepairAppointmentAt()
                 : "Đặt lịch sửa/bàn giao sau kiểm tra: " + request.getRepairAppointmentAt();
         addTimeline(req, MaintenanceStatus.REPAIR_SCHEDULED, MaintenanceStatus.REPAIR_SCHEDULED, note);
-        notifyTenant(req,
+        notifier.notifyTenant(req,
                 "Đổi lịch sửa bảo trì",
                 "Yêu cầu #" + req.getId() + " đổi lịch sửa sang " + request.getRepairAppointmentAt(),
                 "MAINTENANCE_SCHEDULE_CHANGED");
         realtimeEventService.publishMaintenanceEvent(req, RealtimeEventService.EVT_MAINTENANCE_SCHEDULE_CHANGED);
-        return convertToResponse(req);
+        return responseAssembler.toResponse(req);
     }
 
     @Override
@@ -1646,12 +1642,12 @@ public class MaintenanceServiceImpl implements MaintenanceService {
         markRoomMaintenance(req);
         repository.save(req);
         addTimeline(req, old, next, "Manager bắt đầu sửa chữa");
-        notifyTenant(req,
+        notifier.notifyTenant(req,
                 "Bắt đầu sửa chữa",
                 "Yêu cầu #" + req.getId() + " \"" + req.getTitle() + "\" đang được sửa chữa.",
                 "MAINTENANCE_SCHEDULE_CHANGED");
         realtimeEventService.publishMaintenanceEvent(req, RealtimeEventService.EVT_MAINTENANCE_SCHEDULE_CHANGED);
-        return convertToResponse(req);
+        return responseAssembler.toResponse(req);
     }
 
     @Override
@@ -1718,12 +1714,12 @@ public class MaintenanceServiceImpl implements MaintenanceService {
             restoreEquipmentAfterMaintenance(req);
             addTimeline(req, old, MaintenanceStatus.CANCELLED,
                     "Tự động huỷ — quá 2 giờ chưa xác nhận có mặt");
-            notifyTenant(req,
+            notifier.notifyTenant(req,
                     "Yêu cầu bảo trì đã tự huỷ",
                     "Yêu cầu #" + req.getId() + " \"" + req.getTitle()
                             + "\" đã tự huỷ vì quá 2 giờ sau lịch hẹn chưa xác nhận có mặt.",
                     "MAINTENANCE_CANCELLED");
-            notifyPropertyManager(req,
+            notifier.notifyPropertyManager(req,
                     "Yêu cầu bảo trì tự huỷ — không xác nhận có mặt",
                     "Yêu cầu #" + req.getId() + " đã tự huỷ (quá 2 giờ sau lịch hẹn xem).",
                     "MAINTENANCE_CANCELLED");
@@ -1748,20 +1744,6 @@ public class MaintenanceServiceImpl implements MaintenanceService {
             }
             outstandingDamageRecordRepository.save(record);
         }
-    }
-
-    @Scheduled(cron = "0 0 9 * * *", zone = "Asia/Ho_Chi_Minh")
-    @Transactional
-    @SchedulerLock(name = "maintenance-overdue-self-repairs", lockAtLeastFor = "PT1M")
-    public void processOverdueSelfRepairsTask() {
-        processOverdueSelfRepairs();
-    }
-
-    @Scheduled(cron = "0 */10 * * * *", zone = "Asia/Ho_Chi_Minh")
-    @Transactional
-    @SchedulerLock(name = "maintenance-cancel-no-show-visits", lockAtLeastFor = "PT1M", lockAtMostFor = "PT9M")
-    public void autoCancelNoShowVisitsTask() {
-        autoCancelNoShowVisits();
     }
 
     // ---------- helpers ----------
@@ -1842,15 +1824,6 @@ public class MaintenanceServiceImpl implements MaintenanceService {
         restoreEquipmentAfterMaintenance(req);
     }
 
-    private boolean isTenantChargeInvoicePaid(MaintenanceRequest req) {
-        if (req.getChargeInvoiceId() == null) {
-            return false;
-        }
-        return tenantInvoiceRepository.findById(req.getChargeInvoiceId())
-                .map(inv -> inv.getStatus() == TenantInvoiceStatus.PAID)
-                .orElse(false);
-    }
-
     /** Hoá đơn thu khách của phiếu còn nợ (PENDING / OVERDUE / PARTIAL); null nếu không có, đã PAID hoặc CANCELLED. */
     private TenantInvoice findUnpaidChargeInvoice(MaintenanceRequest req) {
         if (req.getChargeInvoiceId() == null) {
@@ -1866,7 +1839,7 @@ public class MaintenanceServiceImpl implements MaintenanceService {
         if (unpaidCharge == null) {
             return "";
         }
-        return " — đã lập hoá đơn " + unpaidCharge.getCode() + " " + formatVnd(unpaidCharge.getGrandTotal())
+        return " — đã lập hoá đơn " + unpaidCharge.getCode() + " " + VndFormat.format(unpaidCharge.getGrandTotal())
                 + "đ, khách thanh toán" + dueDateText(unpaidCharge);
     }
 
@@ -1877,24 +1850,17 @@ public class MaintenanceServiceImpl implements MaintenanceService {
         return " trong " + TenantPendingChargeService.MAINTENANCE_CHARGE_DUE_DAYS + " ngày";
     }
 
-    private static String formatVnd(BigDecimal amount) {
-        if (amount == null) {
-            return "0";
-        }
-        return String.format(Locale.ROOT, "%,d", amount.longValue()).replace(',', '.');
-    }
-
     /** Một tin duy nhất khi đóng phiếu: có nợ → "sửa xong, vui lòng thanh toán X đ trước ngày D". */
     private void notifyAfterWorkDone(MaintenanceRequest req, TenantInvoice unpaidCharge) {
         if (unpaidCharge != null) {
             String titleSuffix = req.getTitle() != null ? " \"" + req.getTitle() + "\"" : "";
-            notifyTenant(req,
+            notifier.notifyTenant(req,
                     "Sửa chữa xong — vui lòng thanh toán",
                     "Yêu cầu #" + req.getId() + titleSuffix + " đã sửa xong. Vui lòng thanh toán "
-                            + formatVnd(unpaidCharge.getGrandTotal()) + "đ" + dueDateText(unpaidCharge) + ".",
+                            + VndFormat.format(unpaidCharge.getGrandTotal()) + "đ" + dueDateText(unpaidCharge) + ".",
                     "MAINTENANCE_COMPLETED");
         } else {
-            notifyTenantOnComplete(req);
+            notifier.notifyTenantOnComplete(req);
         }
         realtimeEventService.publishMaintenanceEvent(req, RealtimeEventService.EVT_MAINTENANCE_COMPLETED);
     }
@@ -1939,12 +1905,12 @@ public class MaintenanceServiceImpl implements MaintenanceService {
             equipmentRepository.save(equipment);
         }
         List<String> photos = new ArrayList<>();
-        photos.addAll(splitCsv(req.getBeforeImageUrls()));
-        photos.addAll(splitCsv(req.getAfterImageUrls()));
-        photos.addAll(splitCsv(req.getInvoiceImageUrls()));
-        photos.addAll(loadPhotoUrlsByType(req.getId(), MaintenancePhotoType.BEFORE));
-        photos.addAll(loadPhotoUrlsByType(req.getId(), MaintenancePhotoType.AFTER));
-        photos.addAll(loadPhotoUrlsByType(req.getId(), MaintenancePhotoType.INVOICE));
+        photos.addAll(MaintenanceResponseAssembler.splitCsv(req.getBeforeImageUrls()));
+        photos.addAll(MaintenanceResponseAssembler.splitCsv(req.getAfterImageUrls()));
+        photos.addAll(MaintenanceResponseAssembler.splitCsv(req.getInvoiceImageUrls()));
+        photos.addAll(responseAssembler.loadPhotoUrlsByType(req.getId(), MaintenancePhotoType.BEFORE));
+        photos.addAll(responseAssembler.loadPhotoUrlsByType(req.getId(), MaintenancePhotoType.AFTER));
+        photos.addAll(responseAssembler.loadPhotoUrlsByType(req.getId(), MaintenancePhotoType.INVOICE));
         List<String> uniquePhotos = photos.stream().filter(u -> u != null && !u.isBlank()).distinct().toList();
         BigDecimal cost = req.getInvoiceAmount() != null ? req.getInvoiceAmount() : req.getEstimatedDamageAmount();
         EquipmentMaintenanceHistory history = EquipmentMaintenanceHistory.builder()
@@ -2102,8 +2068,8 @@ public class MaintenanceServiceImpl implements MaintenanceService {
         }
         TenantContract contract = resolveActiveContract(req);
         String label = req.getTitle() != null ? req.getTitle() : "Thiết bị hư #" + req.getId();
-        List<String> photos = loadPhotoUrlsByType(req.getId(), MaintenancePhotoType.FAULT_EVIDENCE);
-        photos.addAll(loadPhotoUrlsByType(req.getId(), MaintenancePhotoType.SELF_REPAIR));
+        List<String> photos = responseAssembler.loadPhotoUrlsByType(req.getId(), MaintenancePhotoType.FAULT_EVIDENCE);
+        photos.addAll(responseAssembler.loadPhotoUrlsByType(req.getId(), MaintenancePhotoType.SELF_REPAIR));
 
         OutstandingDamageRecord record = OutstandingDamageRecord.builder()
                 .maintenanceRequestId(req.getId())
@@ -2178,41 +2144,6 @@ public class MaintenanceServiceImpl implements MaintenanceService {
             throw new ResourceNotFoundException("Không tìm thấy request");
         }
         return req;
-    }
-
-    private TenantContract assertTenantOwnsActiveUnit(UUID tenantUserId, Room room, Long propertyId) {
-        Long roomId = room.getId();
-        TenantContract contract = tenantContractRepository.findByTenantId(tenantUserId).stream()
-                .filter(c -> c.getStatus() == ContractStatus.ACTIVE)
-                .filter(c -> {
-                    if (c.getRoom() != null) {
-                        return roomId.equals(c.getRoom().getId());
-                    }
-                    return propertyId != null && c.getProperty() != null
-                            && propertyId.equals(c.getProperty().getId());
-                })
-                .findFirst()
-                .orElse(null);
-        if (contract == null) {
-            throw new BusinessException(
-                    "Bạn chỉ có thể báo sự cố cho phòng thuộc hợp đồng đang hiệu lực của mình");
-        }
-        return contract;
-    }
-
-    private TenantContract assertTenantOwnsActiveWholeHouse(UUID tenantUserId, Long propertyId) {
-        TenantContract contract = tenantContractRepository.findByTenantId(tenantUserId).stream()
-                .filter(c -> c.getStatus() == ContractStatus.ACTIVE)
-                .filter(c -> c.getRoom() == null
-                        && c.getProperty() != null
-                        && propertyId.equals(c.getProperty().getId()))
-                .findFirst()
-                .orElse(null);
-        if (contract == null) {
-            throw new BusinessException(
-                    "Bạn không có hợp đồng nguyên căn đang hiệu lực cho bất động sản này");
-        }
-        return contract;
     }
 
     private void requireStatus(MaintenanceRequest req, MaintenanceStatus expected) {
@@ -2381,72 +2312,6 @@ public class MaintenanceServiceImpl implements MaintenanceService {
         timelineRepository.save(timeline);
     }
 
-    private void notifyTenantOnComplete(MaintenanceRequest req) {
-        StringBuilder body = new StringBuilder();
-        body.append("Yêu cầu #").append(req.getId());
-        if (req.getTitle() != null && !req.getTitle().isBlank()) {
-            body.append(" \"").append(req.getTitle()).append('"');
-        }
-        body.append(" đã hoàn tất.");
-        if (req.getRepairDescription() != null) {
-            body.append(" Mô tả: ").append(req.getRepairDescription()).append('.');
-        }
-        if (req.getChargeInvoiceId() == null && req.getInvoiceAmount() != null) {
-            body.append(" Chi phí tham khảo: ").append(formatVnd(req.getInvoiceAmount()))
-                    .append("đ (chủ nhà chi trả).");
-        }
-        body.append(" Nếu chưa hài lòng, tạo yêu cầu mới trong app.");
-        notifyTenant(req, "Bảo trì đã hoàn tất — " + req.getTitle(), body.toString(), "MAINTENANCE_COMPLETED");
-    }
-
-    private void notifyTenant(MaintenanceRequest req, String title, String body, String type) {
-        if (req.getTenant() == null || req.getTenant().getUser() == null) {
-            return;
-        }
-        saveAndPush(req.getTenant().getUser().getId(), title, body, type,
-                "MaintenanceDetail", "requestId", req.getId());
-    }
-
-    private void notifyPropertyManager(MaintenanceRequest req, String title, String body, String type) {
-        UUID managerId = req.getProperty() != null ? req.getProperty().getOperationManagerId() : null;
-        if (managerId != null) {
-            saveAndPush(managerId, title, body, type,
-                    "MaintenanceTicketDetail", "ticketId", req.getId());
-            return;
-        }
-        // Chưa gán operationManager → fan-out mọi manager ACTIVE (khớp routing WS)
-        userRepository.findByRoleAndStatus(Role.ROLE_MANAGER, UserStatus.ACTIVE)
-                .forEach(manager -> saveAndPush(manager.getId(), title, body, type,
-                        "MaintenanceTicketDetail", "ticketId", req.getId()));
-    }
-
-    /** Admin: ghi khay chuông (web) + push nếu có token. */
-    private void notifyAdmins(MaintenanceRequest req, String title, String body, String type) {
-        userRepository.findByRoleAndStatus(Role.ROLE_ADMIN, UserStatus.ACTIVE)
-                .forEach(admin -> saveAndPush(admin.getId(), title, body, type,
-                        "MaintenanceFaultReview", "requestId", req.getId()));
-    }
-
-    private void saveAndPush(UUID userId, String title, String body, String type,
-                             String screen, String idKey, Long requestId) {
-        String paramsJson = "{\"" + idKey + "\":" + requestId + "}";
-        notificationRepository.save(Notification.builder()
-                .userId(userId)
-                .title(title)
-                .content(body)
-                .type(type)
-                .screen(screen)
-                .paramsJson(paramsJson)
-                .read(false)
-                .build());
-        Map<String, Object> data = new HashMap<>();
-        data.put("type", type);
-        data.put("screen", screen);
-        data.put(idKey, requestId);
-        data.put("params", Map.of(idKey, requestId));
-        userPushTokenService.sendToUser(userId, title, body, data);
-    }
-
     private List<String> storeFiles(Long requestId, List<MultipartFile> files) {
         List<String> urls = new ArrayList<>();
         if (files == null) {
@@ -2525,7 +2390,7 @@ public class MaintenanceServiceImpl implements MaintenanceService {
         if (isBlank(csv) || url == null) {
             return csv;
         }
-        List<String> urls = new ArrayList<>(splitCsv(csv));
+        List<String> urls = new ArrayList<>(MaintenanceResponseAssembler.splitCsv(csv));
         boolean removed = urls.removeIf(u -> u.equals(url));
         if (!removed) {
             return csv;
@@ -2562,71 +2427,6 @@ public class MaintenanceServiceImpl implements MaintenanceService {
                 .filter(img -> img.getType() == type)
                 .toList()
                 .isEmpty();
-    }
-
-    private List<String> loadPhotoUrlsByType(Long requestId, MaintenancePhotoType type) {
-        return maintenanceImageRepository.findByMaintenanceRequestIdOrderByCreatedAtAsc(requestId)
-                .stream()
-                .filter(img -> img.getType() == type)
-                .map(MaintenanceImage::getImageUrl)
-                .collect(Collectors.toList());
-    }
-
-    private List<MaintenancePhotoHistoryResponse> loadPhotoHistory(Long requestId) {
-        return maintenanceImageRepository.findByMaintenanceRequestIdOrderByCreatedAtAsc(requestId)
-                .stream()
-                .map(img -> MaintenancePhotoHistoryResponse.builder()
-                        .type(img.getType())
-                        .url(img.getImageUrl())
-                        .createdAt(img.getCreatedAt())
-                        .build())
-                .collect(Collectors.toList());
-    }
-
-    private MaintenanceBillingHint resolveBillingHint(MaintenanceRequest req) {
-        if (req.getStatus() == MaintenanceStatus.OUTSTANDING_DAMAGE) {
-            return MaintenanceBillingHint.DEPOSIT_DEDUCTION_PENDING;
-        }
-        if (req.getStatus() == MaintenanceStatus.WAITING_PAYMENT) {
-            return MaintenanceBillingHint.TENANT_CHARGE_PENDING;
-        }
-        if (req.isCompanyAbsorbedFault() && req.getStatus() == MaintenanceStatus.CLOSED) {
-            return MaintenanceBillingHint.HOST_PAID;
-        }
-        if (req.getStatus() == MaintenanceStatus.CLOSED
-                && hasMaintenanceCharge(req.getId())
-                && !isTenantChargeInvoicePaid(req)) {
-            return MaintenanceBillingHint.TENANT_CHARGE_PENDING;
-        }
-        if (req.getStatus() == MaintenanceStatus.CLOSED && req.getFlowType() == MaintenanceFlowType.NORMAL_WEAR) {
-            return MaintenanceBillingHint.HOST_PAID;
-        }
-        if (req.getFlowType() == MaintenanceFlowType.TENANT_FAULT
-                && req.getFaultResolutionPath() == FaultResolutionPath.TENANT_SELF_REPAIR
-                && req.getStatus() == MaintenanceStatus.PENDING_TENANT_REPAIR) {
-            return MaintenanceBillingHint.DEPOSIT_DEDUCTION_PENDING;
-        }
-        return MaintenanceBillingHint.NONE;
-    }
-
-    private boolean hasMaintenanceCharge(Long requestId) {
-        return !tenantPendingChargeRepository
-                .findByMaintenanceRequestIdOrderByCreatedAtDesc(requestId)
-                .isEmpty();
-    }
-
-    private OutstandingDamageResponse toOutstandingDamageResponse(OutstandingDamageRecord r) {
-        return OutstandingDamageResponse.builder()
-                .id(r.getId())
-                .maintenanceRequestId(r.getMaintenanceRequestId())
-                .tenantContractId(r.getTenantContractId())
-                .equipmentId(r.getEquipmentId())
-                .label(r.getLabel())
-                .estimatedAmount(r.getEstimatedAmount())
-                .note(r.getNote())
-                .photos(r.getPhotos())
-                .createdAt(r.getCreatedAt())
-                .build();
     }
 
     private void validateNoPurchaseIntent(String title, String description) {
@@ -2715,254 +2515,5 @@ public class MaintenanceServiceImpl implements MaintenanceService {
 
     private static BigDecimal nz(BigDecimal v) {
         return v != null ? v : BigDecimal.ZERO;
-    }
-
-    private MaintenanceRequestResponse convertToResponse(MaintenanceRequest req) {
-        List<MaintenancePhotoHistoryResponse> photoHistory = loadPhotoHistory(req.getId());
-        List<String> before = splitCsv(req.getBeforeImageUrls());
-        List<String> after = splitCsv(req.getAfterImageUrls());
-        List<String> invoice = splitCsv(req.getInvoiceImageUrls());
-        List<String> faultEvidence = loadPhotoUrlsByType(req.getId(), MaintenancePhotoType.FAULT_EVIDENCE);
-        List<String> selfRepair = loadPhotoUrlsByType(req.getId(), MaintenancePhotoType.SELF_REPAIR);
-
-        List<String> all = new ArrayList<>();
-        all.addAll(before);
-        all.addAll(after);
-        all.addAll(invoice);
-        all.addAll(faultEvidence);
-        all.addAll(selfRepair);
-
-        MaintenanceRequestResponse res = MaintenanceRequestResponse.builder()
-                .id(req.getId())
-                .requestCode("M-" + req.getId())
-                .title(req.getTitle())
-                .description(req.getDescription())
-                .status(req.getStatus())
-                .flowType(req.getFlowType())
-                .billingHint(resolveBillingHint(req))
-                .category(req.getCategory())
-                .priority(req.getPriority())
-                .resolvedAt(req.getResolvedAt() != null ? req.getResolvedAt() : req.getDoneAt())
-                .resolutionNote(req.getResolutionNote())
-                .repairDescription(req.getRepairDescription())
-                .invoiceVendor(req.getInvoiceVendor())
-                .invoiceNumber(req.getInvoiceNumber())
-                .invoiceDate(req.getInvoiceDate())
-                .invoiceAmount(req.getInvoiceAmount())
-                .previousRequestId(req.getPreviousRequestId())
-                .damageCause(req.getDamageCause())
-                .faultReason(req.getFaultReason())
-                .faultResolutionPath(req.getFaultResolutionPath())
-                .selfRepairDeadline(req.getSelfRepairDeadline())
-                .estimatedDamageAmount(req.getEstimatedDamageAmount())
-                .adminReviewedAt(req.getAdminReviewedAt())
-                .adminReviewedBy(req.getAdminReviewedBy())
-                .adminApproved(req.getAdminApproved())
-                .adminReviewNote(req.getAdminReviewNote())
-                .chargeInvoiceId(req.getChargeInvoiceId())
-                .companyAbsorbedFault(req.isCompanyAbsorbedFault())
-                .companyAbsorbedNote(req.getCompanyAbsorbedNote())
-                .expectedReturnAt(req.getExpectedReturnAt())
-                .equipmentReplacementFlagged(req.isEquipmentReplacementFlagged())
-                .beforeImages(before)
-                .afterImages(after)
-                .invoiceImages(invoice)
-                .faultEvidenceImages(faultEvidence)
-                .selfRepairImages(selfRepair)
-                .images(all)
-                .photoHistory(photoHistory)
-                .acknowledgedAt(req.getAcknowledgedAt())
-                .visitAppointmentAt(req.getVisitAppointmentAt())
-                .visitArrivalConfirmedAt(req.getVisitArrivalConfirmedAt())
-                .repairAppointmentAt(req.getRepairAppointmentAt())
-                .repairStartedAt(req.getRepairStartedAt())
-                .qrScanRequiredToProcess(req.getEquipmentId() != null
-                        && req.getVisitAppointmentAt() != null
-                        && req.getVisitArrivalConfirmedAt() == null)
-                .createdAt(req.getCreatedAt())
-                .updatedAt(req.getUpdatedAt())
-                .build();
-
-        if (req.getTenant() != null && req.getTenant().getUser() != null) {
-            res.setTenantId(req.getTenant().getUser().getId());
-            res.setTenantName(req.getTenant().getUser().getFullName());
-            res.setTenantPhone(req.getTenant().getUser().getPhoneNumber());
-        }
-        if (req.getRoom() != null) {
-            res.setRoomId(req.getRoom().getId());
-            res.setRoomName(req.getRoom().getRoomNumber());
-        } else if (req.getProperty() != null) {
-            // Nguyên căn: không có room — dùng tên căn để FE list/detail hiển thị
-            res.setRoomId(null);
-            res.setRoomName(req.getProperty().getPropertyName());
-        }
-        if (req.getProperty() != null) {
-            res.setPropertyId(req.getProperty().getId());
-            res.setPropertyName(req.getProperty().getPropertyName());
-            if (req.getProperty().getOperationManagerId() != null) {
-                res.setAssignedManagerId(req.getProperty().getOperationManagerId());
-                userRepository.findById(req.getProperty().getOperationManagerId()).ifPresent(manager ->
-                        res.setAssignedManagerName(manager.getFullName()));
-            }
-        }
-        if (req.getEquipmentId() != null) {
-            equipmentRepository.findById(req.getEquipmentId()).ifPresent(eq -> {
-                res.setEquipmentId(eq.getId());
-                String name = !isBlank(eq.getEquipmentName())
-                        ? eq.getEquipmentName()
-                        : (eq.getCatalog() != null ? eq.getCatalog().getName() : null);
-                res.setEquipmentName(name);
-                res.setEquipment(toEquipmentSnapshot(eq));
-                if (eq.getRoom() != null && req.getRoom() == null) {
-                    res.setRoomId(eq.getRoom().getId());
-                    res.setRoomName(eq.getRoom().getRoomNumber());
-                }
-            });
-        }
-        if (req.getAdminReviewedBy() != null) {
-            userRepository.findById(req.getAdminReviewedBy()).ifPresent(admin ->
-                    res.setAdminReviewedByName(admin.getFullName()));
-        }
-
-        attachIssuedInvoiceIfPending(req, res);
-
-        List<MaintenanceTimeline> timelines = timelineRepository.findByMaintenanceRequestIdOrderByChangedAtAsc(req.getId());
-        res.setTimeline(timelines.stream().map(t -> MaintenanceTimelineResponse.builder()
-                .oldStatus(t.getOldStatus() != null ? t.getOldStatus().name() : null)
-                .newStatus(t.getNewStatus() != null ? t.getNewStatus().name() : null)
-                .note(t.getNote())
-                .changedBy(t.getChangedBy() != null ? t.getChangedBy().toString() : null)
-                .changedByName(t.getChangedByName())
-                .changedAt(t.getChangedAt())
-                .build()).collect(Collectors.toList()));
-
-        return res;
-    }
-
-    /**
-     * Khi billingHint = TENANT_CHARGE_PENDING và hoá đơn chưa thanh toán,
-     * luôn trả issuedInvoice trên GET (không chỉ ngay sau complete()).
-     */
-    private void attachIssuedInvoiceIfPending(MaintenanceRequest req, MaintenanceRequestResponse res) {
-        List<TenantPendingCharge> charges =
-                tenantPendingChargeRepository.findByMaintenanceRequestIdWithInvoice(req.getId());
-        applyTenantChargeStatus(charges, res);
-        for (TenantPendingCharge charge : charges) {
-            TenantInvoice invoice = charge.getInvoice();
-            if (invoice == null) {
-                continue;
-            }
-            if (invoice.getStatus() == TenantInvoiceStatus.PAID
-                    || invoice.getStatus() == TenantInvoiceStatus.CANCELLED) {
-                continue;
-            }
-            res.setIssuedInvoice(TenantInvoiceResponse.builder()
-                    .id(invoice.getId())
-                    .code(invoice.getCode())
-                    .type(invoice.getInvoiceType() != null ? invoice.getInvoiceType().name() : null)
-                    .propertyName(invoice.getPropertyName())
-                    .roomNumber(invoice.getRoomNumber())
-                    .month(invoice.getBillingMonth())
-                    .year(invoice.getBillingYear())
-                    .billingPeriod(invoice.getBillingPeriod())
-                    .totalAmount(invoice.getTotalAmount())
-                    .lateFee(invoice.getLateFee())
-                    .grandTotal(invoice.getGrandTotal())
-                    .status(invoice.getStatus() != null ? invoice.getStatus().name() : null)
-                    .dueDate(invoice.getDueDate())
-                    .createdAt(invoice.getCreatedAt())
-                    .paidAt(invoice.getPaidAt())
-                    .payosCheckoutUrl(invoice.getPayosCheckoutUrl())
-                    .payosQrCode(invoice.getPayosQrCode())
-                    .payosOrderCode(invoice.getPayosOrderCode())
-                    .build());
-            return;
-        }
-    }
-
-    /** Gộp các hoá đơn MAINTENANCE (bỏ CANCELLED) của phiếu: còn nợ → UNPAID/OVERDUE, trả hết → PAID. */
-    private static void applyTenantChargeStatus(List<TenantPendingCharge> charges, MaintenanceRequestResponse res) {
-        LocalDate today = LocalDate.now(VN_ZONE);
-        boolean any = false;
-        boolean unpaid = false;
-        boolean overdue = false;
-        LocalDateTime lastPaidAt = null;
-        Set<Long> seen = new HashSet<>();
-        for (TenantPendingCharge charge : charges) {
-            TenantInvoice invoice = charge.getInvoice();
-            if (invoice == null || !seen.add(invoice.getId())
-                    || invoice.getStatus() == TenantInvoiceStatus.CANCELLED) {
-                continue;
-            }
-            any = true;
-            if (invoice.getStatus() == TenantInvoiceStatus.PAID) {
-                if (invoice.getPaidAt() != null && (lastPaidAt == null || invoice.getPaidAt().isAfter(lastPaidAt))) {
-                    lastPaidAt = invoice.getPaidAt();
-                }
-                continue;
-            }
-            unpaid = true;
-            if (invoice.getStatus() == TenantInvoiceStatus.OVERDUE
-                    || (invoice.getDueDate() != null && invoice.getDueDate().isBefore(today))) {
-                overdue = true;
-            }
-        }
-        if (!any) {
-            res.setTenantChargeStatus(MaintenanceTenantChargeStatus.NONE);
-        } else if (overdue) {
-            res.setTenantChargeStatus(MaintenanceTenantChargeStatus.OVERDUE);
-        } else if (unpaid) {
-            res.setTenantChargeStatus(MaintenanceTenantChargeStatus.UNPAID);
-        } else {
-            res.setTenantChargeStatus(MaintenanceTenantChargeStatus.PAID);
-            res.setTenantChargePaidAt(lastPaidAt);
-        }
-    }
-
-    private static List<String> splitCsv(String csv) {
-        if (isBlank(csv)) {
-            return List.of();
-        }
-        return Arrays.stream(csv.split(","))
-                .map(String::trim)
-                .filter(s -> !s.isEmpty())
-                .collect(Collectors.toList());
-    }
-
-    /** Snapshot nhẹ cho list/detail phiếu — không gọi EquipmentService (tránh N+1 nặng). */
-    private EquipmentResponse toEquipmentSnapshot(Equipment eq) {
-        int remainingMonths = EquipmentAssetCalculator.remainingWarrantyMonths(eq);
-        return EquipmentResponse.builder()
-                .id(eq.getId())
-                .propertyId(eq.getProperty() != null ? eq.getProperty().getId() : null)
-                .roomId(eq.getRoom() != null ? eq.getRoom().getId() : null)
-                .roomName(eq.getRoom() != null ? eq.getRoom().getRoomNumber() : null)
-                .roomNumber(eq.getRoom() != null ? eq.getRoom().getRoomNumber() : null)
-                .catalogId(eq.getCatalog() != null ? eq.getCatalog().getId() : null)
-                .catalogName(eq.getCatalog() != null ? eq.getCatalog().getName() : null)
-                .status(eq.getStatus())
-                .price(eq.getPrice())
-                .equipmentName(eq.getEquipmentName())
-                .category(eq.getEquipmentCategory())
-                .qrCode(eq.getQrCode())
-                .installationDate(eq.getInstallationDate())
-                .purchasedAt(EquipmentAssetCalculator.purchasedAt(eq))
-                .warrantyExpiredDate(eq.getWarrantyExpiredDate())
-                .maintenanceCount(resolveEquipmentMaintenanceCount(eq))
-                .lastMaintenanceDate(eq.getLastMaintenanceDate())
-                .warrantyMonths(eq.getWarrantyMonths())
-                .warrantyStartDate(eq.getWarrantyStartDate())
-                .warrantyEndDate(eq.getWarrantyEndDate())
-                .penaltyFee(eq.getPenaltyFee())
-                .remainingDepreciationAmount(
-                        EquipmentAssetCalculator.remainingDepreciationAmount(eq, remainingMonths))
-                .remainingWarrantyMonths(remainingMonths)
-                .remainingWarrantyYears(EquipmentAssetCalculator.remainingWarrantyYears(remainingMonths))
-                .remainingWarrantyLabel(EquipmentAssetCalculator.remainingWarrantyLabel(remainingMonths))
-                .build();
-    }
-
-    private int resolveEquipmentMaintenanceCount(Equipment eq) {
-        return (int) repository.countCompletedByEquipmentId(eq.getId());
     }
 }
