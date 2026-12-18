@@ -1,5 +1,6 @@
 package com.sep490.slms2026.service.impl;
 
+import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import com.sep490.slms2026.entity.MeterReading;
 import com.sep490.slms2026.entity.Notification;
 import com.sep490.slms2026.entity.TenantContract;
@@ -100,6 +101,7 @@ public class BillingCronServiceImpl implements BillingCronService {
      */
     @EventListener(ApplicationReadyEvent.class)
     @Transactional
+    @SchedulerLock(name = "billing-daily-sweep", lockAtLeastFor = "PT1M", lockAtMostFor = "PT1H")
     public void runSweepOnStartup() {
         if (!startupSweepEnabled) {
             log.debug("Startup billing sweep skipped (billing.startup-sweep-enabled=false)");
@@ -112,6 +114,7 @@ public class BillingCronServiceImpl implements BillingCronService {
 
     @Scheduled(cron = "0 0 8 * * *", zone = "Asia/Ho_Chi_Minh")
     @Transactional
+    @SchedulerLock(name = "billing-daily-sweep", lockAtLeastFor = "PT1M", lockAtMostFor = "PT1H")
     public void dailyBillingSweepTask() {
         log.info("Starting daily billing sweep CRON job...");
         Map<String, Integer> result = runDailySweep();
@@ -798,6 +801,7 @@ public class BillingCronServiceImpl implements BillingCronService {
 
     @Scheduled(cron = "0 5 0 * * *", zone = "Asia/Ho_Chi_Minh")
     @Transactional
+    @SchedulerLock(name = "billing-generate-monthly-rent", lockAtLeastFor = "PT1M", lockAtMostFor = "PT1H")
     public void generateMonthlyRentInvoices() {
         log.info("Starting generateDueRentInvoices...");
         generateDueRentInvoices(todayVn());
@@ -870,6 +874,7 @@ public class BillingCronServiceImpl implements BillingCronService {
 
     @Scheduled(cron = "0 10 0 * * *", zone = "Asia/Ho_Chi_Minh")
     @Transactional
+    @SchedulerLock(name = "billing-remind-upcoming-rent", lockAtLeastFor = "PT1M")
     public void remindUpcomingRent() {
         log.info("Starting remindUpcomingRent...");
         int count = remindUpcomingRent(todayVn());

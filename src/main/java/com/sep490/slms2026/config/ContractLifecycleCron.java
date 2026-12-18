@@ -1,5 +1,6 @@
 package com.sep490.slms2026.config;
 
+import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import com.sep490.slms2026.service.TenantOnboardingService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -19,6 +20,7 @@ public class ContractLifecycleCron {
     private final com.sep490.slms2026.service.TenantCheckoutService tenantCheckoutService;
 
     @Scheduled(cron = "0 0 0 * * *", zone = "Asia/Ho_Chi_Minh")
+    @SchedulerLock(name = "contract-expire-due", lockAtLeastFor = "PT1M")
     public void expireDueContracts() {
         tenantCheckoutService.processExpiredContracts();
         tenantCheckoutService.processContractExpirationReminders();
@@ -27,6 +29,7 @@ public class ContractLifecycleCron {
 
     /** 00:10 — DRAFT đã tới ngày đón → AWAITING_ONBOARD. */
     @Scheduled(cron = "0 10 0 * * *", zone = "Asia/Ho_Chi_Minh")
+    @SchedulerLock(name = "contract-promote-drafts", lockAtLeastFor = "PT1M")
     public void promoteDraftsDueForOnboard() {
         int promoted = tenantOnboardingService.promoteDraftsDueForOnboard();
         if (promoted > 0) {
@@ -35,6 +38,7 @@ public class ContractLifecycleCron {
     }
 
     @Scheduled(cron = "0 15 7 * * *", zone = "Asia/Ho_Chi_Minh")
+    @SchedulerLock(name = "contract-remind-reception", lockAtLeastFor = "PT1M")
     public void remindUpcomingReception() {
         // Phòng trường hợp miss cron nửa đêm — promote lại trước khi nhắc.
         tenantOnboardingService.promoteDraftsDueForOnboard();
@@ -46,6 +50,7 @@ public class ContractLifecycleCron {
 
     /** Chạy mỗi ngày 08:05 (sau billing sweep 08:00). */
     @Scheduled(cron = "0 5 8 * * *", zone = "Asia/Ho_Chi_Minh")
+    @SchedulerLock(name = "contract-cancel-no-show", lockAtLeastFor = "PT1M")
     public void autoCancelNoShowContracts() {
         int cancelled = tenantOnboardingService.autoCancelNoShowContracts();
         if (cancelled > 0) {

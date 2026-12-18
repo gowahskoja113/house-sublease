@@ -1,5 +1,6 @@
 package com.sep490.slms2026.service.impl;
 
+import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import com.sep490.slms2026.entity.CheckoutRequest;
 import com.sep490.slms2026.enums.CheckoutRequestStatus;
 import com.sep490.slms2026.repository.CheckoutRequestRepository;
@@ -35,6 +36,7 @@ public class CheckoutCronServiceImpl implements CheckoutCronService {
     @Override
     @Scheduled(cron = "0 0 0 * * *", zone = "Asia/Ho_Chi_Minh") // Run at midnight every day
     @Transactional
+    @SchedulerLock(name = "checkout-auto-accept-settlement", lockAtLeastFor = "PT1M")
     public void autoAcceptSettlementTask() {
         log.info("Starting autoAcceptSettlementTask...");
         List<CheckoutRequest> waitingRequests = checkoutRequestRepository.findByStatusOrderByCreatedAtDesc(CheckoutRequestStatus.WAITING_TENANT);
@@ -66,6 +68,7 @@ public class CheckoutCronServiceImpl implements CheckoutCronService {
     @Override
     @Scheduled(cron = "0 15 0 * * *", zone = "Asia/Ho_Chi_Minh")
     @Transactional
+    @SchedulerLock(name = "checkout-disable-accounts", lockAtLeastFor = "PT1M")
     public void disableAccountsAfterSilentRefund() {
         LocalDateTime paidBefore = LocalDateTime.now().minusDays(REFUND_SILENCE_DISABLE_DAYS);
         List<com.sep490.slms2026.entity.CheckoutSettlement> silent =
@@ -93,6 +96,7 @@ public class CheckoutCronServiceImpl implements CheckoutCronService {
 
     @Scheduled(cron = "0 30 8 * * *", zone = "Asia/Ho_Chi_Minh") // Run at 8:30 AM every day
     @Transactional
+    @SchedulerLock(name = "checkout-overdue-warning", lockAtLeastFor = "PT1M")
     public void overdueAndWarningTask() {
         log.info("Starting overdueAndWarningTask...");
         

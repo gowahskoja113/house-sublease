@@ -29,6 +29,7 @@
         <java.version>25</java.version>
         <lombok.version>1.18.40</lombok.version>
         <postgresql.version>42.7.12</postgresql.version>
+        <shedlock.version>7.12.0</shedlock.version>
     </properties>
 
     <dependencies>
@@ -93,6 +94,19 @@
         <dependency>
             <groupId>org.flywaydb</groupId>
             <artifactId>flyway-database-postgresql</artifactId>
+        </dependency>
+
+        <!-- Khoá phân tán cho @Scheduled: mỗi job chỉ chạy trên 1 instance -->
+        <dependency>
+            <groupId>net.javacrumbs.shedlock</groupId>
+            <artifactId>shedlock-spring</artifactId>
+            <version>${shedlock.version}</version>
+        </dependency>
+
+        <dependency>
+            <groupId>net.javacrumbs.shedlock</groupId>
+            <artifactId>shedlock-provider-jdbc-template</artifactId>
+            <version>${shedlock.version}</version>
         </dependency>
 
         <dependency>

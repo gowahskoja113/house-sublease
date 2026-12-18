@@ -1,5 +1,6 @@
 package com.sep490.slms2026.config;
 
+import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import com.sep490.slms2026.service.UtilityBillService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -20,6 +21,7 @@ public class UtilityMeterReadingCron {
     @Scheduled(cron = "0 0 8 * * *", zone = "Asia/Ho_Chi_Minh")
     @Scheduled(cron = "0 0 18 * * *", zone = "Asia/Ho_Chi_Minh")
     @Scheduled(cron = "0 0 20 * * *", zone = "Asia/Ho_Chi_Minh")
+    @SchedulerLock(name = "utility-remind-meter-reading", lockAtLeastFor = "PT1M")
     public void remindUtilityMeterReading() {
         int reminded = utilityBillService.remindUtilityMeterReading();
         if (reminded > 0) {

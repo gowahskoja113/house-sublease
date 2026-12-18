@@ -1,5 +1,6 @@
 package com.sep490.slms2026.service.impl;
 
+import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import com.sep490.slms2026.dto.request.*;
 import com.sep490.slms2026.dto.response.EquipmentResponse;
 import com.sep490.slms2026.dto.response.MaintenanceDashboardResponse;
@@ -1751,12 +1752,14 @@ public class MaintenanceServiceImpl implements MaintenanceService {
 
     @Scheduled(cron = "0 0 9 * * *", zone = "Asia/Ho_Chi_Minh")
     @Transactional
+    @SchedulerLock(name = "maintenance-overdue-self-repairs", lockAtLeastFor = "PT1M")
     public void processOverdueSelfRepairsTask() {
         processOverdueSelfRepairs();
     }
 
     @Scheduled(cron = "0 */10 * * * *", zone = "Asia/Ho_Chi_Minh")
     @Transactional
+    @SchedulerLock(name = "maintenance-cancel-no-show-visits", lockAtLeastFor = "PT1M", lockAtMostFor = "PT9M")
     public void autoCancelNoShowVisitsTask() {
         autoCancelNoShowVisits();
     }

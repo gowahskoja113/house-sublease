@@ -50,6 +50,7 @@ Backend cho hệ thống **quản lý cho thuê lại nhà/phòng (sub-leasing)*
 - **Java 25 (LTS)**, **Spring Boot 4** (Web, Data JPA, Security, Validation, WebSocket)
 - **PostgreSQL** + **Flyway** (migration có phiên bản trong `src/main/resources/db/migration`)
 - **JWT** (jjwt) cho xác thực
+- **ShedLock**: khoá phân tán cho job `@Scheduled`, mỗi job chỉ chạy trên một instance (bảng `shedlock`)
 - **MapStruct**, **Lombok**
 - **springdoc-openapi** (Swagger UI)
 - **Apache POI** + **XDocReport**: đọc Excel import, sinh hợp đồng DOCX → PDF
