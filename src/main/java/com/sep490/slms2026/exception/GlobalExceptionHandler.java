@@ -5,6 +5,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.validation.FieldError;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -31,7 +33,8 @@ public class GlobalExceptionHandler {
         String uri = request != null ? request.getMethod() + " " + request.getRequestURI() : "?";
         String qs = request != null ? request.getQueryString() : null;
         if (qs != null && !qs.isBlank()) {
-            uri = uri + "?" + qs;
+            // SSE truyền JWT qua ?token= — không ghi token vào log
+            uri = uri + "?" + qs.replaceAll("(?i)(^|&)(token|access_token)=[^&]*", "$1$2=***");
         }
         log.warn("[403] Access denied on {}: {}", uri, ex.getMessage());
 
@@ -43,6 +46,22 @@ public class GlobalExceptionHandler {
         body.put("message", ex.getMessage() + " - Kiểm tra lại Role hoặc Vùng quản lý địa lý của tài khoản này!");
 
         return new ResponseEntity<>(body, HttpStatus.FORBIDDEN);
+    }
+
+    /**
+     * Sai mật khẩu, refresh token không hợp lệ… → 401. Trước đây rơi vào handler RuntimeException
+     * nên đăng nhập sai mật khẩu trả 500 "Lỗi hệ thống" và ghi stack trace mức ERROR.
+     */
+    @ExceptionHandler(AuthenticationException.class)
+    public ResponseEntity<Map<String, Object>> handleAuthentication(AuthenticationException ex) {
+        Map<String, Object> body = new HashMap<>();
+        body.put("status", HttpStatus.UNAUTHORIZED.value());
+        body.put("error", "Unauthorized");
+        body.put("code", "UNAUTHORIZED");
+        body.put("message", ex instanceof BadCredentialsException && ex.getMessage() != null
+                ? ex.getMessage()
+                : "Sai tên đăng nhập hoặc mật khẩu");
+        return new ResponseEntity<>(body, HttpStatus.UNAUTHORIZED);
     }
 
     @ExceptionHandler(MaxUploadSizeExceededException.class)

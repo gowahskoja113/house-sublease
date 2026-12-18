@@ -2,6 +2,7 @@ package com.sep490.slms2026.service.impl;
 
 import com.sep490.slms2026.dto.request.AuthRequest;
 import com.sep490.slms2026.dto.request.ChangePasswordRequest;
+import com.sep490.slms2026.dto.request.RefreshTokenRequest;
 import com.sep490.slms2026.dto.response.AuthMeResponse;
 import com.sep490.slms2026.dto.response.AuthResponse;
 import com.sep490.slms2026.entity.Owner;
@@ -15,7 +16,10 @@ import com.sep490.slms2026.security.JwtUtil;
 import com.sep490.slms2026.service.AuthService;
 import com.sep490.slms2026.util.PhoneUtils;
 import lombok.AllArgsConstructor;
+import io.jsonwebtoken.JwtException;
 import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -26,6 +30,9 @@ import org.springframework.util.StringUtils;
 @Service
 @AllArgsConstructor
 public class AuthServiceImpl implements AuthService {
+
+    static final String INVALID_CREDENTIALS = "Sai tên đăng nhập hoặc mật khẩu";
+    static final String INVALID_REFRESH_TOKEN = "Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại";
 
     private final PasswordEncoder passwordEncoder;
     private final CustomUserDetailsService userDetailsService;
@@ -71,8 +78,9 @@ public class AuthServiceImpl implements AuthService {
     public AuthResponse login(AuthRequest request) {
         rejectUnactivatedTenantLogin(request.getUsername());
 
+        // Cùng thông báo với sai mật khẩu: không để lộ username nào có tồn tại
         User user = userRepository.findByUsername(request.getUsername())
-                .orElseThrow(() -> new RuntimeException("Không tìm thấy user"));
+                .orElseThrow(() -> new BadCredentialsException(INVALID_CREDENTIALS));
 
         if (user.getStatus() == UserStatus.DISABLE) {
             throw new BusinessException(
@@ -80,15 +88,55 @@ public class AuthServiceImpl implements AuthService {
               + "Vui lòng liên hệ quản lý nếu bạn cần thuê lại.");
         }
 
-        authenticationManager.authenticate(
-                new UsernamePasswordAuthenticationToken(request.getUsername(), request.getPassword())
-        );
+        try {
+            authenticationManager.authenticate(
+                    new UsernamePasswordAuthenticationToken(request.getUsername(), request.getPassword())
+            );
+        } catch (AuthenticationException e) {
+            throw new BadCredentialsException(INVALID_CREDENTIALS);
+        }
 
         final UserDetails userDetails = userDetailsService.loadUserByUsername(request.getUsername());
-        final String jwt = jwtUtil.generateToken(userDetails);
-        String roleName = userDetails.getAuthorities().iterator().next().getAuthority();
+        return issueTokens(userDetails, user.isFirstLogin());
+    }
 
-        return new AuthResponse(jwt, userDetails.getUsername(), roleName, user.isFirstLogin());
+    @Override
+    @Transactional(readOnly = true)
+    public AuthResponse refresh(RefreshTokenRequest request) {
+        String refreshToken = request.getRefreshToken();
+        String username;
+        try {
+            username = jwtUtil.extractUsername(refreshToken);
+        } catch (JwtException | IllegalArgumentException e) {
+            throw new BadCredentialsException(INVALID_REFRESH_TOKEN);
+        }
+        User user = userRepository.findByUsername(username)
+                .orElseThrow(() -> new BadCredentialsException(INVALID_REFRESH_TOKEN));
+        UserDetails userDetails = userDetailsService.loadUserByUsername(username);
+        if (!userDetails.isEnabled() || !jwtUtil.validateRefreshToken(refreshToken, userDetails)) {
+            throw new BadCredentialsException(INVALID_REFRESH_TOKEN);
+        }
+        return issueTokens(userDetails, user.isFirstLogin());
+    }
+
+    @Override
+    @Transactional
+    public void logoutAll() {
+        com.sep490.slms2026.security.CustomUserDetails current = com.sep490.slms2026.security.SecurityUtils.requireCurrentUser();
+        User user = userRepository.findById(current.getId())
+                .orElseThrow(() -> new BadCredentialsException(INVALID_CREDENTIALS));
+        user.setTokenVersion(user.getTokenVersion() + 1);
+        userRepository.save(user);
+    }
+
+    private AuthResponse issueTokens(UserDetails userDetails, boolean firstLogin) {
+        String roleName = userDetails.getAuthorities().iterator().next().getAuthority();
+        return new AuthResponse(
+                jwtUtil.generateToken(userDetails),
+                jwtUtil.generateRefreshToken(userDetails),
+                userDetails.getUsername(),
+                roleName,
+                firstLogin);
     }
 
     /**

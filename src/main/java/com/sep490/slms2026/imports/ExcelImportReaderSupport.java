@@ -27,13 +27,20 @@ public final class ExcelImportReaderSupport {
         return new DataFormatter(Locale.US);
     }
 
+    /** File import Excel chỉ vài trăm KB; 20 MB là quá đủ và tránh giữ file lớn trong RAM khi POI đọc. */
+    public static final long MAX_EXCEL_BYTES = 20L * 1024 * 1024;
+
     public static void validateExcelFile(MultipartFile file) {
         if (file == null || file.isEmpty()) {
             throw new BusinessException("File Excel không được để trống");
         }
         String filename = file.getOriginalFilename();
-        if (filename == null || (!filename.endsWith(".xlsx") && !filename.endsWith(".xls"))) {
-            throw new BusinessException("Chỉ hỗ trợ file .xlsx hoặc .xls");
+        // Workbook được mở bằng XSSFWorkbook, chỉ đọc được .xlsx (không đọc được .xls đời cũ)
+        if (filename == null || !filename.toLowerCase(Locale.ROOT).endsWith(".xlsx")) {
+            throw new BusinessException("Chỉ hỗ trợ file .xlsx (file .xls cần mở bằng Excel và lưu lại dạng .xlsx)");
+        }
+        if (file.getSize() > MAX_EXCEL_BYTES) {
+            throw new BusinessException("File Excel vượt quá " + (MAX_EXCEL_BYTES / 1024 / 1024) + " MB");
         }
     }
 

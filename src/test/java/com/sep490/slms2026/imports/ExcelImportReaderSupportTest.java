@@ -8,12 +8,15 @@ import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.mock.web.MockMultipartFile;
+import com.sep490.slms2026.exception.BusinessException;
 
 import java.math.BigDecimal;
 import java.util.Locale;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class ExcelImportReaderSupportTest {
 
@@ -55,5 +58,27 @@ class ExcelImportReaderSupportTest {
         assertEquals(12_000_000d, ExcelImportReaderSupport.parseFlexibleNumber("12,000,000"));
         assertNull(ExcelImportReaderSupport.parseFlexibleNumber(""));
         assertNull(ExcelImportReaderSupport.parseFlexibleNumber("abc"));
+    }
+
+    @Test
+    void validateExcelFile_acceptsXlsxCaseInsensitive() {
+        ExcelImportReaderSupport.validateExcelFile(excel("Import.XLSX", 10));
+    }
+
+    @Test
+    void validateExcelFile_rejectsLegacyXlsThatXssfCannotOpen() {
+        assertThrows(BusinessException.class,
+                () -> ExcelImportReaderSupport.validateExcelFile(excel("import.xls", 10)));
+    }
+
+    @Test
+    void validateExcelFile_rejectsOversizedFile() {
+        int tooBig = (int) ExcelImportReaderSupport.MAX_EXCEL_BYTES + 1;
+        assertThrows(BusinessException.class,
+                () -> ExcelImportReaderSupport.validateExcelFile(excel("import.xlsx", tooBig)));
+    }
+
+    private static MockMultipartFile excel(String name, int size) {
+        return new MockMultipartFile("file", name, "application/octet-stream", new byte[size]);
     }
 }

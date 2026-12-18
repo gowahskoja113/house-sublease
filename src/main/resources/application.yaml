@@ -51,8 +51,10 @@ spring:
 
   servlet:
     multipart:
-      max-file-size: 200MB
-      max-request-size: 210MB
+      # Giới hạn chung cho mọi request upload. Chỉ endpoint import zip ảnh cần lớn như vậy;
+      # Excel bị giới hạn riêng 20 MB (ExcelImportReaderSupport), zip có giới hạn sau giải nén (PropertyImageZipParser).
+      max-file-size: ${UPLOAD_MAX_FILE_SIZE:200MB}
+      max-request-size: ${UPLOAD_MAX_REQUEST_SIZE:210MB}
 
 app:
   cors:
@@ -76,8 +78,6 @@ app:
       - Date
     allow-credentials: true
     max-age-seconds: 3600
-  qr:
-    base-url: https://localhost:8080/maintenance/scan
   upload:
     property-images:
       dir: ${PROPERTY_IMAGES_DIR:uploads/properties}
@@ -85,8 +85,11 @@ app:
 
 jwt:
   secret: ${JWT_SECRET}
-  # 10 ngày = 10 × 24 × 60 × 60 × 1000 (ms). Override bằng JWT_EXPIRATION nếu cần.
+  # Access token. Mặc định 10 ngày để FE chưa dùng refresh token không bị đăng xuất liên tục.
+  # Khi FE đã gọi POST /api/v1/auth/refresh lúc nhận 401, nên giảm còn 15–60 phút (JWT_EXPIRATION=900000).
   expiration: ${JWT_EXPIRATION:864000000}
+  # Refresh token: 30 ngày. Thu hồi toàn bộ bằng POST /api/v1/auth/logout-all.
+  refresh-expiration: ${JWT_REFRESH_EXPIRATION:2592000000}
 
 # OCR đọc chỉ số điện nước (OCR.space). Đăng ký key free tại https://ocr.space/ocrapi
 ocr:

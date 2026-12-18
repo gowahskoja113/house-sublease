@@ -25,14 +25,7 @@ public class ExcelOnboardingWorkbookReader {
     private static final DateTimeFormatter DATE_FORMAT = DateTimeFormatter.ISO_LOCAL_DATE;
 
     public OnboardingImportWorkbook read(MultipartFile file) {
-        if (file == null || file.isEmpty()) {
-            throw new BusinessException("File Excel không được để trống");
-        }
-
-        String filename = file.getOriginalFilename();
-        if (filename == null || (!filename.endsWith(".xlsx") && !filename.endsWith(".xls"))) {
-            throw new BusinessException("Chỉ hỗ trợ file .xlsx hoặc .xls");
-        }
+        ExcelImportReaderSupport.validateExcelFile(file);
 
         try (InputStream inputStream = file.getInputStream();
              Workbook workbook = new XSSFWorkbook(inputStream)) {

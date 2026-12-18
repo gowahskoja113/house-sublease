@@ -185,7 +185,7 @@ curl -X POST http://localhost:8080/api/v1/auth/login \
   -d '{"username":"admin01","password":"123456"}'
 ```
 
-Response trả về JWT, gửi kèm header `Authorization: Bearer <token>` cho các request tiếp theo.
+Response trả về `token` (access token) và `refreshToken`. Gửi kèm header `Authorization: Bearer <token>` cho các request tiếp theo. Khi access token hết hạn (API trả 401), gọi `POST /api/v1/auth/refresh` với body `{"refreshToken": "..."}` để lấy cặp token mới. `POST /api/v1/auth/logout-all` thu hồi mọi token của tài khoản (đăng xuất khỏi mọi thiết bị).
 
 ### 7. (Tuỳ chọn) Nạp dữ liệu demo
 
@@ -332,9 +332,11 @@ Tất cả biến được đọc từ `.env` (khi chạy local) hoặc `--env-f
 | Biến | Mặc định | Mô tả |
 |---|---|---|
 | `PORT` | `8080` | Port HTTP |
-| `JWT_EXPIRATION` | `864000000` | Thời hạn token (ms), mặc định 10 ngày |
+| `JWT_EXPIRATION` | `864000000` | Thời hạn access token (ms), mặc định 10 ngày. Khi frontend đã tự gọi `/auth/refresh`, nên giảm còn 15–60 phút (`900000`–`3600000`) |
+| `JWT_REFRESH_EXPIRATION` | `2592000000` | Thời hạn refresh token (ms), mặc định 30 ngày |
 | `APP_PUBLIC_BASE_URL` | `http://localhost:8080` | URL public của API, dùng sinh link ảnh |
 | `PROPERTY_IMAGES_DIR` | `uploads/properties` | Thư mục lưu ảnh nhà upload trực tiếp |
+| `UPLOAD_MAX_FILE_SIZE`, `UPLOAD_MAX_REQUEST_SIZE` | `200MB`, `210MB` | Giới hạn upload chung. File Excel import luôn bị giới hạn riêng 20 MB; zip ảnh tối đa 300 MB sau giải nén, 20 MB mỗi ảnh |
 | `PAYOS_CLIENT_ID`, `PAYOS_API_KEY`, `PAYOS_CHECKSUM_KEY` | trống | Key PayOS, lấy ở dashboard [payos.vn](https://payos.vn) |
 | `PAYOS_RETURN_URL`, `PAYOS_CANCEL_URL` | `slms://payment-success`, `slms://payment-cancel` | URL quay về sau thanh toán |
 | `PAYOS_AMOUNT_DIVISOR` | `1000` | Chia số tiền gửi PayOS để test sandbox. **Production đặt `1`** |

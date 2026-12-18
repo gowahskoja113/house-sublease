@@ -34,6 +34,10 @@ public class CustomUserDetails implements UserDetails {
         return user.getRole();
     }
 
+    public int getTokenVersion() {
+        return user.getTokenVersion();
+    }
+
     @Override
     public Collection<? extends GrantedAuthority> getAuthorities() {
         // Giữ nguyên logic thêm Role của bồ, nhớ thêm "ROLE_" nếu cấu hình HasRole ở Controller yêu cầu nhé

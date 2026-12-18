@@ -57,6 +57,10 @@ public class User {
     @Column(name = "is_first_login", nullable = false)
     private boolean isFirstLogin = false;
 
+    /** Tăng lên để thu hồi mọi JWT đã phát cho user này (claim "ver"). */
+    @Column(name = "token_version", nullable = false)
+    private int tokenVersion = 0;
+
     // Mối quan hệ 1-1 quay ngược lại các bảng Profile
     @OneToOne(mappedBy = "user", cascade = CascadeType.ALL, fetch = FetchType.LAZY)
     @JsonIgnore

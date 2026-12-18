@@ -123,9 +123,13 @@ public class TenantActivationServiceImpl implements TenantActivationService {
         userRepository.save(user);
 
         UserDetails userDetails = userDetailsService.loadUserByUsername(user.getUsername());
-        String jwt = jwtUtil.generateToken(userDetails);
         String roleName = userDetails.getAuthorities().iterator().next().getAuthority();
-        return new AuthResponse(jwt, userDetails.getUsername(), roleName, false);
+        return new AuthResponse(
+                jwtUtil.generateToken(userDetails),
+                jwtUtil.generateRefreshToken(userDetails),
+                userDetails.getUsername(),
+                roleName,
+                false);
     }
 
     private User requireActivatableTenant(String phoneNumber) {

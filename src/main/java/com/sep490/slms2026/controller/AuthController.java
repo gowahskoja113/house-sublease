@@ -2,6 +2,7 @@ package com.sep490.slms2026.controller;
 
 import com.sep490.slms2026.dto.request.AuthRequest;
 import com.sep490.slms2026.dto.request.ChangePasswordRequest;
+import com.sep490.slms2026.dto.request.RefreshTokenRequest;
 import com.sep490.slms2026.dto.request.TenantActivateConfirmRequest;
 import com.sep490.slms2026.dto.request.TenantActivatePhoneRequest;
 import com.sep490.slms2026.dto.response.AuthMeResponse;
@@ -37,6 +38,22 @@ public class AuthController {
     public ResponseEntity<AuthResponse> loginUser(@Valid @RequestBody AuthRequest request) {
         AuthResponse response = authService.login(request);
         return ResponseEntity.ok(response);
+    }
+
+    /**
+     * Lấy access token mới khi token cũ hết hạn. Trả cặp token mới (refresh token cũng được thay);
+     * client lưu lại cả hai. 401 nếu refresh token sai, hết hạn hoặc đã bị thu hồi.
+     */
+    @PostMapping("/refresh")
+    public ResponseEntity<AuthResponse> refresh(@Valid @RequestBody RefreshTokenRequest request) {
+        return ResponseEntity.ok(authService.refresh(request));
+    }
+
+    /** Đăng xuất khỏi mọi thiết bị: mọi access/refresh token đã phát cho tài khoản này hết hiệu lực. */
+    @PostMapping("/logout-all")
+    public ResponseEntity<Map<String, String>> logoutAll() {
+        authService.logoutAll();
+        return ResponseEntity.ok(Map.of("message", "Đã đăng xuất khỏi tất cả thiết bị"));
     }
 
     @GetMapping("/me")

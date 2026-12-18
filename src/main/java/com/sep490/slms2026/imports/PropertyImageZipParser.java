@@ -19,6 +19,14 @@ public class PropertyImageZipParser {
     private static final Set<String> IMAGE_EXTENSIONS = Set.of("jpg", "jpeg", "png", "webp");
     private static final Set<String> IGNORED_NAMES = Set.of(".ds_store", "thumbs.db", "desktop.ini");
 
+    /*
+     * Toàn bộ ảnh được giữ trong RAM trước khi lưu (heap production -Xmx1g). Giới hạn theo dung lượng
+     * SAU giải nén để một file zip nhỏ nhưng nén cực mạnh (zip bomb) không làm sập server.
+     */
+    static final int MAX_IMAGE_BYTES = 20 * 1024 * 1024;
+    static final long MAX_TOTAL_BYTES = 300L * 1024 * 1024;
+    static final int MAX_IMAGES = 2000;
+
     public List<ParsedZipImage> parse(MultipartFile zipFile) {
         String originalName = zipFile.getOriginalFilename();
         if (originalName == null || !originalName.toLowerCase(Locale.ROOT).endsWith(".zip")) {
@@ -27,6 +35,7 @@ public class PropertyImageZipParser {
 
         List<ParsedZipImage> images = new ArrayList<>();
         List<String> skipped = new ArrayList<>();
+        long totalBytes = 0;
 
         try (InputStream input = zipFile.getInputStream();
              ZipInputStream zis = new ZipInputStream(input)) {
@@ -54,10 +63,22 @@ public class PropertyImageZipParser {
                     continue;
                 }
 
-                byte[] content = zis.readAllBytes();
+                if (images.size() >= MAX_IMAGES) {
+                    throw new BusinessException("File zip có quá " + MAX_IMAGES + " ảnh, hãy chia nhỏ để import");
+                }
+                byte[] content = zis.readNBytes(MAX_IMAGE_BYTES + 1);
+                if (content.length > MAX_IMAGE_BYTES) {
+                    throw new BusinessException("Ảnh " + entryPath + " vượt quá "
+                            + (MAX_IMAGE_BYTES / 1024 / 1024) + " MB");
+                }
                 if (content.length == 0) {
                     skipped.add(entryPath + " (file rỗng)");
                     continue;
+                }
+                totalBytes += content.length;
+                if (totalBytes > MAX_TOTAL_BYTES) {
+                    throw new BusinessException("Tổng dung lượng ảnh sau giải nén vượt quá "
+                            + (MAX_TOTAL_BYTES / 1024 / 1024) + " MB, hãy chia nhỏ file zip");
                 }
 
                 String fileName = entryPath.substring(entryPath.lastIndexOf('/') + 1);
