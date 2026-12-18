@@ -13,6 +13,7 @@ Backend cho hệ thống **quản lý cho thuê lại nhà/phòng (sub-leasing)*
 - [Công nghệ sử dụng](#công-nghệ-sử-dụng)
 - [Cấu trúc thư mục](#cấu-trúc-thư-mục)
 - [Cài đặt và chạy local](#cài-đặt-và-chạy-local)
+- [Thay đổi schema database](#thay-đổi-schema-database)
 - [Triển khai bằng Docker (VPS)](#triển-khai-bằng-docker-vps)
 - [Biến môi trường](#biến-môi-trường)
 - [Tài khoản demo](#tài-khoản-demo)
@@ -47,7 +48,7 @@ Backend cho hệ thống **quản lý cho thuê lại nhà/phòng (sub-leasing)*
 ## Công nghệ sử dụng
 
 - **Java 25 (LTS)**, **Spring Boot 4** (Web, Data JPA, Security, Validation, WebSocket)
-- **PostgreSQL** (Hibernate `ddl-auto: update` tự tạo/cập nhật bảng)
+- **PostgreSQL** + **Flyway** (migration có phiên bản trong `src/main/resources/db/migration`)
 - **JWT** (jjwt) cho xác thực
 - **MapStruct**, **Lombok**
 - **springdoc-openapi** (Swagger UI)
@@ -62,7 +63,7 @@ Backend cho hệ thống **quản lý cho thuê lại nhà/phòng (sub-leasing)*
 ```
 slms2026/
 ├── src/main/java/com/sep490/slms2026/
-│   ├── config/        # Security, CORS, WebSocket, OpenAPI, DataSeeder, migration
+│   ├── config/        # Security, CORS, WebSocket, OpenAPI, DataSeeder, cron
 │   ├── controller/    # REST controllers (/api/v1/...)
 │   ├── service/       # Business logic (+ impl/, pricing/)
 │   ├── repository/    # Spring Data JPA
@@ -71,11 +72,12 @@ slms2026/
 │   ├── mapper/        # MapStruct mappers
 │   ├── security/      # JWT filter, UserDetailsService
 │   ├── imports/       # Import Excel hàng loạt
+│   ├── migration/     # Flyway Java migration, đồng bộ CHECK constraint theo enum
 │   ├── vision/        # Google Vision / ONNX local
 │   ├── enums/ event/ exception/ util/ constant/
 ├── src/main/resources/
 │   ├── application.yaml
-│   ├── db/            # schema.sql, seed.sql, script migration thủ công
+│   ├── db/migration/  # Flyway migration: V1 baseline, V{n}__*.sql
 │   ├── models/        # labels.txt (+ model ONNX nếu có)
 │   └── templates/contract/  # Template hợp đồng DOCX
 ├── scripts/           # Script SQL seed/cleanup demo, dọn dữ liệu, backfill thủ công
@@ -128,7 +130,7 @@ GRANT ALL PRIVILEGES ON DATABASE slms2026 TO slms;
 ALTER DATABASE slms2026 OWNER TO slms;
 ```
 
-Không cần chạy `schema.sql` thủ công: khi app khởi động, Hibernate tự tạo bảng và `DataSeeder` tự tạo khu vực, danh mục thiết bị, danh mục cải tạo và tài khoản demo.
+Không cần tạo bảng thủ công: khi app khởi động, Flyway chạy các migration trong `src/main/resources/db/migration`, sau đó `DataSeeder` tạo khu vực, danh mục thiết bị, danh mục cải tạo và tài khoản demo.
 
 ### 4. Tạo file `.env`
 
@@ -186,7 +188,7 @@ Response trả về JWT, gửi kèm header `Authorization: Bearer <token>` cho c
 
 ### 7. (Tuỳ chọn) Nạp dữ liệu demo
 
-Thư mục `scripts/` có các script SQL nạp dữ liệu demo đầy đủ (nhà, phòng, hợp đồng, hoá đơn...). Chạy **sau khi app đã khởi động ít nhất một lần** (để bảng đã được tạo):
+Thư mục `scripts/` có các script SQL nạp dữ liệu demo đầy đủ (nhà, phòng, hợp đồng, hoá đơn...). Chạy **sau khi app đã khởi động ít nhất một lần** (để Flyway tạo bảng và `DataSeeder` tạo danh mục):
 
 ```bash
 psql -h localhost -U slms -d slms2026 -f scripts/capstone-defense-demo-seed.sql
@@ -197,6 +199,33 @@ Gỡ dữ liệu demo:
 ```bash
 psql -h localhost -U slms -d slms2026 -f scripts/capstone-defense-demo-cleanup.sql
 ```
+
+---
+
+## Thay đổi schema database
+
+Schema do **Flyway** quản lý. Hibernate chạy ở chế độ `validate`: chỉ kiểm tra entity khớp với bảng, không tự sửa bảng. Nếu entity lệch schema, app dừng ngay lúc khởi động và báo cột/bảng bị thiếu.
+
+### Thêm thay đổi mới
+
+1. Sửa entity như bình thường.
+2. Tạo file `src/main/resources/db/migration/V{n}__mo_ta_ngan.sql`, trong đó `{n}` lớn hơn số lớn nhất hiện có. Ví dụ `V3__add_tenant_note.sql`:
+   ```sql
+   ALTER TABLE tenant_contracts ADD COLUMN tenant_note TEXT;
+   ```
+3. Chạy app hoặc `./mvnw verify`. Flyway áp dụng file mới, Hibernate kiểm tra lại.
+
+Quy tắc:
+
+- **Không sửa file migration đã merge.** Flyway lưu checksum từng file, sửa lại thì app không khởi động được. Muốn sửa thì viết thêm một file mới.
+- **Thêm giá trị enum không cần migration.** `EnumCheckConstraintSynchronizer` tự cập nhật CHECK constraint của các cột enum khi app khởi động.
+- Migration cần logic Java thì viết class `V{n}__Ten` kế thừa `BaseJavaMigration` trong package `migration/` và đánh dấu `@Component` (xem `V2__LegacySchemaSync`).
+
+### Chuyển DB đang chạy sang Flyway (làm một lần)
+
+DB đã có dữ liệu từ trước (production, máy dev cũ) không cần làm gì thêm. Lần đầu khởi động bản mới, Flyway thấy DB không rỗng nên tự đánh dấu baseline là V1 (bỏ qua `V1__baseline_schema.sql`). Sau đó nó chạy `V2__LegacySchemaSync` để bù những thay đổi schema còn thiếu, nếu DB chưa chạy bản code mới nhất.
+
+Nếu app vẫn báo `Schema-validation: missing column/table` (DB quá cũ, thiếu cột mà trước đây Hibernate tự thêm), khởi động **một lần** với `JPA_DDL_AUTO=update` để Hibernate bổ sung, rồi bỏ biến đó đi.
 
 ---
 
@@ -319,6 +348,7 @@ Tất cả biến được đọc từ `.env` (khi chạy local) hoặc `--env-f
 | `MANAGER_OVERRIDE_PASSCODE_TTL_MINUTES`, `MANAGER_OVERRIDE_TTL_MINUTES` | `10`, `15` | Thời hạn passcode mở khoá chỉ số |
 | `BILLING_STARTUP_SWEEP` | `true` | Chạy bù job billing khi app khởi động |
 | `JPA_SHOW_SQL` | `false` | In câu SQL ra log khi debug |
+| `JPA_DDL_AUTO` | `validate` | Chỉ đặt `update` tạm thời để cứu DB lệch schema, xem [Thay đổi schema database](#thay-đổi-schema-database) |
 
 ---
 

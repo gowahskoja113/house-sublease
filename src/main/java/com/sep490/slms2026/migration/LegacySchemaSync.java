@@ -1,12 +1,8 @@
-package com.sep490.slms2026.config;
+package com.sep490.slms2026.migration;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.boot.ApplicationArguments;
-import org.springframework.boot.ApplicationRunner;
-import org.springframework.core.annotation.Order;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.stereotype.Component;
 
 import java.util.HashSet;
 import java.util.List;
@@ -17,16 +13,23 @@ import java.util.Set;
 import com.sep490.slms2026.util.PropertyCodeHelper;
 import com.sep490.slms2026.util.UtilityCustomerCodeHelper;
 
+/**
+ * Bộ migration cũ, trước đây là {@code config.DatabaseSchemaMigration} chạy mỗi lần app khởi động.
+ *
+ * <p><b>Đã đóng băng — không thêm bước mới vào đây.</b> Giờ chỉ được gọi đúng một lần qua
+ * Flyway {@link V2__LegacySchemaSync}, để đưa DB production cũ (được baseline ở V1) lên
+ * cùng trạng thái với {@code V1__baseline_schema.sql}. Mọi bước đều idempotent nên chạy trên
+ * DB mới tạo từ V1 không thay đổi gì.</p>
+ *
+ * <p>Thay đổi schema mới → thêm file {@code src/main/resources/db/migration/V{n}__*.sql}.</p>
+ */
 @Slf4j
-@Component
-@Order(0)
 @RequiredArgsConstructor
-public class DatabaseSchemaMigration implements ApplicationRunner {
+public class LegacySchemaSync {
 
     private final JdbcTemplate jdbcTemplate;
 
-    @Override
-    public void run(ApplicationArguments args) {
+    public void run() {
         addColumnIfNotExists("depreciation_results", "pricing_version", "INTEGER DEFAULT 1");
         addColumnIfNotExists(
                 "equipment_manifests",
