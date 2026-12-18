@@ -57,6 +57,14 @@ public class AppNotificationController {
         return ResponseEntity.ok().build();
     }
 
+    /**
+     * SSE nhận thông báo mới.
+     *
+     * @deprecated Dùng WebSocket {@code /ws}, subscribe {@code /user/queue/notifications} (cùng payload
+     * {@code {"id": ...}}). Endpoint này phải truyền JWT qua query {@code ?token=}, dễ lộ token trong
+     * log của proxy. Sẽ gỡ khi frontend đã chuyển sang WebSocket.
+     */
+    @Deprecated
     @GetMapping(value = "/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     @PreAuthorize("isAuthenticated()")
     public SseEmitter stream() {

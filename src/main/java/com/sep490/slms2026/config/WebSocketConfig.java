@@ -25,11 +25,16 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
     private final JwtUtil jwtUtil;
     private final CustomUserDetailsService userDetailsService;
+    private final CorsProperties corsProperties;
 
+    /**
+     * Chỉ nhận kết nối từ các origin trong {@code app.cors.allowed-origin-patterns}, giống REST API.
+     * Trước đây để "*" nên trang web bất kỳ cũng mở được WebSocket tới server.
+     */
     @Override
     public void registerStompEndpoints(StompEndpointRegistry registry) {
         registry.addEndpoint("/ws")
-                .setAllowedOriginPatterns("*");
+                .setAllowedOriginPatterns(corsProperties.getAllowedOriginPatterns().toArray(String[]::new));
     }
 
     @Override

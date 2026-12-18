@@ -375,7 +375,15 @@ Tài khoản khách thuê (Tenant) được tạo khi Manager onboard khách và
 - **Swagger UI**: `/swagger-ui.html`
 - **OpenAPI JSON**: `/v3/api-docs`
 - **Postman**: import file `postman/Sub-leasing managemant system.postman_collection.json`
-- **WebSocket**: endpoint STOMP `/ws`, gửi JWT khi CONNECT
+- **Realtime (WebSocket/STOMP)**: endpoint `/ws`, gửi header `Authorization: Bearer <token>` khi CONNECT. Chỉ nhận kết nối từ origin trong `app.cors.allowed-origin-patterns`. Các kênh (subscribe với tiền tố `/user`):
+
+  | Kênh | Nội dung |
+  |---|---|
+  | `/user/queue/notifications` | Thông báo mới, payload `{"id": ...}`; lấy chi tiết qua `GET /api/v1/notifications` |
+  | `/user/queue/billing` | Hoá đơn được thanh toán, tiến độ xác nhận hợp đồng |
+  | `/user/queue/maintenance` | Thay đổi trạng thái yêu cầu bảo trì |
+
+- **SSE `GET /api/v1/notifications/stream`** (deprecated): cùng nội dung với `/user/queue/notifications`, giữ cho frontend cũ. Frontend mới nên dùng WebSocket.
 
 ---
 
@@ -386,7 +394,7 @@ Tài khoản khách thuê (Tenant) được tạo khi Manager onboard khách và
 | `Could not resolve placeholder 'DB_URL'` | Chưa có file `.env` ở thư mục gốc, hoặc chạy app từ thư mục khác. Chạy lệnh từ thư mục chứa `pom.xml`. |
 | `Connection refused` tới PostgreSQL | Kiểm tra database đang chạy, đúng host/port. Trong Docker phải dùng tên container (`slms-postgres`) chứ không dùng `localhost`. |
 | `WeakKeyException` khi đăng nhập | `JWT_SECRET` ngắn hơn 32 ký tự. |
-| Frontend bị lỗi CORS | Thêm domain frontend vào `app.cors.allowed-origin-patterns` trong `application.yaml`. |
+| Frontend bị lỗi CORS, hoặc WebSocket `/ws` bị từ chối (403) | Thêm domain frontend vào `app.cors.allowed-origin-patterns` trong `application.yaml`. REST và WebSocket dùng chung danh sách này. |
 | Số tiền trên PayOS nhỏ hơn 1000 lần | `PAYOS_AMOUNT_DIVISOR` đang để mặc định `1000` (chế độ sandbox). Đặt `1` cho production. |
 | Sửa env trên VPS nhưng app không nhận | Phải xoá và tạo lại container, `docker restart` không đủ. |
 | Hết RAM trên VPS | Image đặt sẵn `-Xmx1g`. Với VPS nhỏ hơn 2 GB có thể giảm heap trong `ENTRYPOINT` của `Dockerfile`. |
