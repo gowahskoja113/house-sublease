@@ -417,7 +417,7 @@ public final class PaymentBreakdownBuilder {
         }
         try {
             return LocalDate.parse(raw.trim());
-        } catch (Exception e) {
+        } catch (java.time.format.DateTimeParseException e) {
             return null;
         }
     }

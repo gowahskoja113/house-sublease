@@ -398,13 +398,11 @@ public class TenantOnboardingServiceImpl implements TenantOnboardingService {
         }
         // Ghi nhận người đón khách ngay lúc manager ký OTP (không đợi activate).
         if (contract.getOnboardedByManager() == null) {
-            try {
-                contract.setOnboardedByManager(userRepository.getReferenceById(
-                        com.sep490.slms2026.security.SecurityUtils.requireCurrentUser().getId()));
+            // Gọi từ webhook/cron thì không có user đăng nhập: bỏ qua
+            com.sep490.slms2026.security.SecurityUtils.currentUser().ifPresent(current -> {
+                contract.setOnboardedByManager(userRepository.getReferenceById(current.getId()));
                 contract.setOnboardedAt(LocalDateTime.now());
-            } catch (Exception ignored) {
-                // webhook/cron context — bỏ qua
-            }
+            });
         }
         tenantContractRepository.saveAndFlush(contract);
         return tryActivateAfterDualOtp(contract.getId());
@@ -641,13 +639,11 @@ public class TenantOnboardingServiceImpl implements TenantOnboardingService {
         contract.setStatus(ContractStatus.ACTIVE);
         contract.setActivatedAt(LocalDateTime.now());
         if (contract.getOnboardedByManager() == null) {
-            try {
-                contract.setOnboardedByManager(userRepository.getReferenceById(
-                        com.sep490.slms2026.security.SecurityUtils.requireCurrentUser().getId()));
+            // Chỉ ghi khi có user đăng nhập (tenant có thể là người verify cuối)
+            com.sep490.slms2026.security.SecurityUtils.currentUser().ifPresent(current -> {
+                contract.setOnboardedByManager(userRepository.getReferenceById(current.getId()));
                 contract.setOnboardedAt(LocalDateTime.now());
-            } catch (Exception ignored) {
-                // tenant có thể là người verify cuối
-            }
+            });
         }
         TenantContract saved = tenantContractRepository.save(contract);
         contractEquipmentService.disableDeclinedForActiveContract(saved);
@@ -908,8 +904,8 @@ public class TenantOnboardingServiceImpl implements TenantOnboardingService {
                 if (existing != null) {
                     return existing.getId();
                 }
-            } catch (Exception ignored) {
-                // keep null
+            } catch (com.sep490.slms2026.exception.BusinessException invalidPhone) {
+                // SĐT nháp không hợp lệ: chưa xác định được tài khoản khách
             }
         }
         return null;
@@ -2122,12 +2118,8 @@ public class TenantOnboardingServiceImpl implements TenantOnboardingService {
         Tenant tenant = c.getTenant();
         User tenantUser = tenant != null ? tenant.getUser() : null;
         Room room = c.getRoom();
-        com.sep490.slms2026.security.CustomUserDetails currentUser = null;
-        try {
-            currentUser = com.sep490.slms2026.security.SecurityUtils.requireCurrentUser();
-        } catch (Exception e) {
-            // Ignore if no security context
-        }
+        com.sep490.slms2026.security.CustomUserDetails currentUser =
+                com.sep490.slms2026.security.SecurityUtils.currentUser().orElse(null);
         boolean isManager = false;
         if (currentUser != null) {
             isManager = currentUser.getAuthorities().stream()

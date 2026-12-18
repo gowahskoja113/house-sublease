@@ -391,9 +391,7 @@ public class BillingCronServiceImpl implements BillingCronService {
         String screen = "InvoiceList";
         Map<String, Object> params = Map.of("invoiceId", invoice.getId());
         String paramsJson = null;
-        try {
-            paramsJson = new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(params);
-        } catch (Exception e) {}
+        paramsJson = com.sep490.slms2026.util.NotificationParams.toJson(params);
 
         String dedupeKey = type + ":" + invoice.getId() + ":" + todayVn().format(DAY_KEY);
         sendUserNotification(invoice.getTenantUserId(), type, title, content, screen, paramsJson, dedupeKey,
@@ -792,9 +790,12 @@ public class BillingCronServiceImpl implements BillingCronService {
     }
 
     private static TenantInvoiceType parseInvoiceTypeSafe(String name) {
+        if (name == null) {
+            return null;
+        }
         try {
             return TenantInvoiceType.valueOf(name);
-        } catch (Exception e) {
+        } catch (IllegalArgumentException e) {
             return null;
         }
     }

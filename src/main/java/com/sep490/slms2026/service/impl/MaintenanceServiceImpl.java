@@ -2369,12 +2369,7 @@ public class MaintenanceServiceImpl implements MaintenanceService {
     }
 
     private void addTimeline(MaintenanceRequest req, MaintenanceStatus oldStatus, MaintenanceStatus newStatus, String note) {
-        CustomUserDetails user = null;
-        try {
-            user = SecurityUtils.requireCurrentUser();
-        } catch (Exception ignored) {
-            // system / cron
-        }
+        CustomUserDetails user = SecurityUtils.currentUser().orElse(null); // null: cron / hệ thống
         MaintenanceTimeline timeline = MaintenanceTimeline.builder()
                 .maintenanceRequest(req)
                 .oldStatus(oldStatus)

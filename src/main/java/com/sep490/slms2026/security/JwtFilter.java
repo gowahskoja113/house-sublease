@@ -48,7 +48,7 @@ public class JwtFilter extends OncePerRequestFilter {
         if (jwt != null && !jwt.isBlank()) {
             try {
                 username = jwtUtil.extractUsername(jwt);
-            } catch (Exception e) {
+            } catch (io.jsonwebtoken.JwtException | IllegalArgumentException e) {
                 // Token hết hạn / sai chữ ký là chuyện thường ngày: request đi tiếp như chưa đăng nhập
                 logger.debug("Giải mã Token thất bại: " + e.getMessage());
             }

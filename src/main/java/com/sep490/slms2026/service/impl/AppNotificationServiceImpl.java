@@ -64,13 +64,7 @@ public class AppNotificationServiceImpl implements AppNotificationService {
     private NotificationResponse toResponse(Notification notification) {
         Map<String, Object> paramsMap = null;
         if (notification.getParamsJson() != null && !notification.getParamsJson().isBlank()) {
-            try {
-                paramsMap = new com.fasterxml.jackson.databind.ObjectMapper()
-                        .readValue(notification.getParamsJson(), 
-                        new com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>>() {});
-            } catch (Exception e) {
-                // Ignore parse error
-            }
+            paramsMap = com.sep490.slms2026.util.NotificationParams.parse(notification.getParamsJson());
         }
         return NotificationResponse.builder()
                 .id(notification.getId())

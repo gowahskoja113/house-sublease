@@ -662,11 +662,7 @@ public class TenantCheckoutServiceImpl implements TenantCheckoutService {
         String screen = data != null ? (String) data.get("screen") : null;
         String paramsJson = null;
         if (data != null && data.get("params") != null) {
-            try {
-                paramsJson = new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(data.get("params"));
-            } catch (Exception e) {
-                // Ignore parse error
-            }
+            paramsJson = com.sep490.slms2026.util.NotificationParams.toJson(data.get("params"));
         }
         
         Notification notification = Notification.builder()

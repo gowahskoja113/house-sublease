@@ -44,12 +44,7 @@ public class AdminBillingServiceImpl implements AdminBillingService {
     @Override
     @Transactional(readOnly = true)
     public Page<AdminDepositDto> getAdminDeposits(String status, Pageable pageable) {
-        PaymentStatus paymentStatus = null;
-        if (status != null && !status.isBlank()) {
-            try {
-                paymentStatus = PaymentStatus.valueOf(status.toUpperCase());
-            } catch (Exception e) {}
-        }
+        PaymentStatus paymentStatus = com.sep490.slms2026.util.EnumFilters.parseOrNull(PaymentStatus.class, status);
 
         return tenantContractRepository.findAdminDeposits(paymentStatus, false, pageable)
                 .map(contract -> {
@@ -77,9 +72,12 @@ public class AdminBillingServiceImpl implements AdminBillingService {
     }
 
     private YearMonth parseMonth(String month, YearMonth defaultMonth) {
+        if (month == null || month.isBlank()) {
+            return defaultMonth;
+        }
         try {
-            return YearMonth.parse(month, DateTimeFormatter.ofPattern("yyyy-MM"));
-        } catch (Exception e) {
+            return YearMonth.parse(month.trim(), DateTimeFormatter.ofPattern("yyyy-MM"));
+        } catch (java.time.format.DateTimeParseException e) {
             return defaultMonth;
         }
     }

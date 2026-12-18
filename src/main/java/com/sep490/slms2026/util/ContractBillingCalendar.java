@@ -166,7 +166,7 @@ public final class ContractBillingCalendar {
             String[] parts = value.split("/");
             try {
                 return Optional.of(YearMonth.of(Integer.parseInt(parts[0]), Integer.parseInt(parts[1])));
-            } catch (Exception ignored) {
+            } catch (NumberFormatException | java.time.DateTimeException ignored) {
                 return Optional.empty();
             }
         }
@@ -194,7 +194,7 @@ public final class ContractBillingCalendar {
         }
         try {
             return Optional.of(YearMonth.of(Integer.parseInt(m.group(3)), Integer.parseInt(m.group(2))));
-        } catch (Exception ignored) {
+        } catch (NumberFormatException | java.time.DateTimeException ignored) {
             return Optional.empty();
         }
     }

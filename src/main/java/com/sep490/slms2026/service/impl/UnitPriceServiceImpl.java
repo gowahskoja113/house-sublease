@@ -7,7 +7,6 @@ import com.sep490.slms2026.dto.request.UpdateUnitPriceRequest;
 import com.sep490.slms2026.dto.response.PropertyResponse;
 import com.sep490.slms2026.dto.response.RoomPriceHistoryResponse;
 import com.sep490.slms2026.dto.response.RoomResponse;
-import com.sep490.slms2026.entity.HostNotification;
 import com.sep490.slms2026.entity.Notification;
 import com.sep490.slms2026.entity.PricingConfig;
 import com.sep490.slms2026.entity.Property;
@@ -39,6 +38,7 @@ import com.sep490.slms2026.service.PropertyService;
 import com.sep490.slms2026.service.UnitPriceService;
 import com.sep490.slms2026.service.UserPushTokenService;
 import com.sep490.slms2026.util.AnnualCalendarEscalation;
+import com.sep490.slms2026.util.NotificationParams;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -606,20 +606,22 @@ public class UnitPriceServiceImpl implements UnitPriceService {
 
     private void saveUserNotification(UUID userId, String title, String body, String type,
                                       String screen, String paramsJson, String dedupeKey) {
-        try {
-            notificationRepository.save(Notification.builder()
-                    .userId(userId)
-                    .title(title)
-                    .content(body)
-                    .type(type)
-                    .screen(screen)
-                    .paramsJson(paramsJson)
-                    .dedupeKey(dedupeKey)
-                    .read(false)
-                    .build());
-        } catch (Exception e) {
-            log.debug("Bỏ qua notification trùng {}: {}", dedupeKey, e.getMessage());
+        // Kiểm tra trước thay vì bắt lỗi unique: lỗi SQL bên trong @Transactional đánh dấu cả
+        // transaction rollback-only, làm hỏng luôn thao tác đổi giá đang chạy.
+        if (dedupeKey != null && notificationRepository.existsByUserIdAndDedupeKey(userId, dedupeKey)) {
+            log.debug("Bỏ qua notification trùng {}", dedupeKey);
+            return;
         }
+        notificationRepository.save(Notification.builder()
+                .userId(userId)
+                .title(title)
+                .content(body)
+                .type(type)
+                .screen(screen)
+                .paramsJson(paramsJson)
+                .dedupeKey(dedupeKey)
+                .read(false)
+                .build());
     }
 
     private static UUID resolveTenantUserId(TenantContract contract) {
@@ -702,18 +704,9 @@ public class UnitPriceServiceImpl implements UnitPriceService {
                     .screen((String) data.get("screen"))
                     .paramsJson(writeJson(data.get("params")))
                     .build());
-            try {
-                hostNotificationRepository.save(HostNotification.builder()
-                        .userId(host.getId())
-                        .dedupeKey(dedupeKey)
-                        .type(HostNotificationType.OCCUPANCY_ALERT.name())
-                        .title(title)
-                        .message(body)
-                        .priority("HIGH")
-                        .build());
-            } catch (Exception e) {
-                log.debug("Bỏ qua host_notification trùng: {}", e.getMessage());
-            }
+            // ON CONFLICT DO NOTHING: bỏ qua bản trùng mà không làm hỏng transaction đang chạy
+            hostNotificationRepository.insertIfAbsent(
+                    host.getId(), dedupeKey, HostNotificationType.OCCUPANCY_ALERT.name(), title, body, "HIGH");
             userPushTokenService.sendToUser(host.getId(), title, body, data);
         }
     }
@@ -838,24 +831,19 @@ public class UnitPriceServiceImpl implements UnitPriceService {
     }
 
     private String writeJson(Object value) {
-        try {
-            return objectMapper.writeValueAsString(value);
-        } catch (Exception e) {
-            return null;
-        }
+        return NotificationParams.toJson(value);
     }
 
     private Actor currentActor() {
-        try {
-            CustomUserDetails user = SecurityUtils.requireCurrentUser();
-            String name = user.getUsername();
-            if (name == null || name.isBlank()) {
-                name = user.getFullName();
-            }
-            return new Actor(user.getId(), name);
-        } catch (Exception e) {
-            return Actor.system();
-        }
+        return SecurityUtils.currentUser()
+                .map(user -> {
+                    String name = user.getUsername();
+                    if (name == null || name.isBlank()) {
+                        name = user.getFullName();
+                    }
+                    return new Actor(user.getId(), name);
+                })
+                .orElseGet(Actor::system);
     }
 
     private record Actor(UUID id, String name) {

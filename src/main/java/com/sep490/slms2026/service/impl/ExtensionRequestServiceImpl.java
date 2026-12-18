@@ -309,11 +309,7 @@ public class ExtensionRequestServiceImpl implements ExtensionRequestService {
         String screen = data != null ? (String) data.get("screen") : null;
         String paramsJson = null;
         if (data != null && data.get("params") != null) {
-            try {
-                paramsJson = new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(data.get("params"));
-            } catch (Exception e) {
-                // Ignore
-            }
+            paramsJson = com.sep490.slms2026.util.NotificationParams.toJson(data.get("params"));
         }
         
         notificationRepository.save(Notification.builder()

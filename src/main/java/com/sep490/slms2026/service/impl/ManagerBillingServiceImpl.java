@@ -172,12 +172,8 @@ public class ManagerBillingServiceImpl implements ManagerBillingService {
     @Override
     @Transactional(readOnly = true)
     public Page<ManagerDepositDto> getManagerDeposits(UUID managerUserId, String status, Pageable pageable) {
-        com.sep490.slms2026.enums.PaymentStatus paymentStatus = null;
-        if (status != null && !status.isBlank()) {
-            try {
-                paymentStatus = com.sep490.slms2026.enums.PaymentStatus.valueOf(status.toUpperCase());
-            } catch (Exception e) {}
-        }
+        com.sep490.slms2026.enums.PaymentStatus paymentStatus = com.sep490.slms2026.util.EnumFilters
+                .parseOrNull(com.sep490.slms2026.enums.PaymentStatus.class, status);
 
         return tenantContractRepository.findManagerDeposits(managerUserId, paymentStatus, pageable)
                 .map(contract -> {

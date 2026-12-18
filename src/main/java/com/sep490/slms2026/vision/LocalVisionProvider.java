@@ -292,8 +292,8 @@ public class LocalVisionProvider implements VisionProvider {
         if (session != null) {
             try {
                 session.close();
-            } catch (Exception ignored) {
-                // ignore
+            } catch (OrtException e) {
+                log.debug("Đóng ONNX session lỗi: {}", e.getMessage());
             }
             session = null;
         }

@@ -49,6 +49,7 @@ class CheckoutProcessServiceImplTest {
 
     @Mock private CheckoutRequestRepository checkoutRequestRepository;
     @Mock private CheckoutSettlementRepository checkoutSettlementRepository;
+    @Mock private com.sep490.slms2026.util.RemoteFileHasher remoteFileHasher;
     @Mock private NotificationRepository notificationRepository;
     @Mock private UserRepository userRepository;
     @Mock private com.sep490.slms2026.repository.CheckoutInspectionRepository checkoutInspectionRepository;
