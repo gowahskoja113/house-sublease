@@ -34,3 +34,12 @@ build/
 .vscode/
 .env
 uploads/
+### Rác sinh ra khi chạy local ###
+node_modules/
+hs_err_pid*.log
+replay_pid*.log
+entity_inventory.json
+docs/_xlsx_tmp/
+*.tmp
+~$*.docx
+~$*.xlsx

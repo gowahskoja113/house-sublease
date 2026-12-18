@@ -251,7 +251,6 @@ public class TenantContractDocumentServiceImpl implements TenantContractDocument
 
     /**
      * Map biến template. Phần I. BÊN CHO THUÊ in sẵn trong file Word — không map lessor* ở đây.
-     * Xem docs/contract-template-content.md
      */
     private Map<String, String> buildVariables(TenantContract contract) {
         Tenant tenant = contract.getTenant();

@@ -17,7 +17,6 @@ Backend cho hệ thống **quản lý cho thuê lại nhà/phòng (sub-leasing)*
 - [Biến môi trường](#biến-môi-trường)
 - [Tài khoản demo](#tài-khoản-demo)
 - [Tài liệu API](#tài-liệu-api)
-- [Tài liệu thiết kế](#tài-liệu-thiết-kế)
 - [Xử lý sự cố thường gặp](#xử-lý-sự-cố-thường-gặp)
 
 ---
@@ -79,8 +78,8 @@ slms2026/
 │   ├── db/            # schema.sql, seed.sql, script migration thủ công
 │   ├── models/        # labels.txt (+ model ONNX nếu có)
 │   └── templates/contract/  # Template hợp đồng DOCX
-├── scripts/           # Script SQL seed/cleanup demo, script sinh file Excel
-├── docs/              # Spec, ERD, sơ đồ UML/sequence, file Excel import mẫu
+├── scripts/           # Script SQL seed/cleanup demo, dọn dữ liệu, backfill thủ công
+├── docs/              # File Excel import mẫu, file nguồn template hợp đồng
 ├── postman/           # Postman collection
 ├── Dockerfile
 └── pom.xml

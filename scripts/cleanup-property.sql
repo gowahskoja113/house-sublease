@@ -2,7 +2,7 @@
 -- Dùng khi property mồ côi do import sai hoặc cần dọn tay trên DB.
 --
 -- Cách chạy:
---   psql -h localhost -U postgres -d slms2026_db -v pid=19 -f docs/Temp/cleanup_property.sql
+--   psql -h localhost -U postgres -d slms2026_db -v pid=19 -f scripts/cleanup-property.sql
 --
 -- Đổi :pid thành property_id thực tế.
 

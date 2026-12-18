@@ -16,7 +16,7 @@ import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
 
 /**
- * Chuyển {@code docs/Template_contract (1).docx} (dòng chấm) sang template có {@code ${placeholder}}
+ * Chuyển {@code docs/Template_contract_source.docx} (dòng chấm) sang template có {@code ${placeholder}}
  * cho luồng HĐ nháp (DRAFT) căn hộ.
  */
 public final class ApartmentDraftTemplateBuilder {

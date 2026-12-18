@@ -91,7 +91,7 @@ public class PropertyDeletionServiceImpl implements PropertyDeletionService {
 
     /**
      * Chỉ bulk DELETE (JPQL / native) — không load entity con, không gọi repository.delete(entity).
-     * Thứ tự con → cha: docs/BE-import-excel-status-constraint.md
+     * Xoá theo thứ tự bảng con → bảng cha để không vi phạm khoá ngoại.
      */
     private void bulkDeleteDependentRecords(Long propertyId) {
         // --- con của tenant_invoices (phải trước khi xoá tenant_invoices) ---
