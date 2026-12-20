@@ -238,6 +238,11 @@ public interface TenantContractRepository extends JpaRepository<TenantContract, 
 
     Optional<TenantContract> findByPayosOrderCode(Long payosOrderCode);
 
+    /** Khoá dòng HĐ khi webhook cọc ghi nhận tiền — retry song song không sinh 2 hoá đơn. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT c FROM TenantContract c WHERE c.payosOrderCode = :payosOrderCode")
+    Optional<TenantContract> findByPayosOrderCodeForUpdate(@Param("payosOrderCode") Long payosOrderCode);
+
     boolean existsByContractCode(String contractCode);
 
 

@@ -666,6 +666,9 @@ public class TenantOnboardingServiceImpl implements TenantOnboardingService {
         if (contract.getPaymentStatus() != PaymentStatus.PAID && contract.getPayosOrderCode() != null) {
             String status = payosService.getPaymentStatus(contract.getPayosOrderCode());
             if ("PAID".equalsIgnoreCase(status)) {
+                // Webhook có thể vừa ghi nhận trong lúc gọi PayOS: khoá dòng + nạp lại trạng thái mới nhất
+                // để không xử lý song song với webhook (không giữ khoá trong lúc gọi HTTP ra ngoài).
+                entityManager.refresh(contract, jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
                 completeDepositPayment(contract, contract.getPayosOrderCode(), "PAYOS");
             }
         }
@@ -675,7 +678,7 @@ public class TenantOnboardingServiceImpl implements TenantOnboardingService {
     @Override
     @Transactional
     public void markDepositPaid(Long payosOrderCode) {
-        tenantContractRepository.findByPayosOrderCode(payosOrderCode).ifPresent(contract ->
+        tenantContractRepository.findByPayosOrderCodeForUpdate(payosOrderCode).ifPresent(contract ->
                 completeDepositPayment(contract, payosOrderCode, "PAYOS"));
     }
 

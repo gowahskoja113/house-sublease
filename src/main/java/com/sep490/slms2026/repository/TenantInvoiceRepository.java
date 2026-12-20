@@ -3,7 +3,9 @@ package com.sep490.slms2026.repository;
 import com.sep490.slms2026.entity.TenantInvoice;
 import com.sep490.slms2026.enums.TenantInvoiceStatus;
 import com.sep490.slms2026.enums.TenantInvoiceType;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.repository.query.Param;
@@ -32,7 +34,13 @@ public interface TenantInvoiceRepository extends JpaRepository<TenantInvoice, Lo
 
     Optional<TenantInvoice> findByUtilityInvoiceId(Long utilityInvoiceId);
 
-    Optional<TenantInvoice> findByPayosOrderCode(Long payosOrderCode);
+    /**
+     * Mọi hoá đơn gắn với một orderCode PayOS, có khoá dòng. Một QR có thể trả nhiều hoá đơn
+     * (cọc onboard sinh cả HD-ONBOARD lẫn HD-RENT kỳ đầu chung orderCode) nên trả List, không phải Optional.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT i FROM TenantInvoice i WHERE i.payosOrderCode = :payosOrderCode ORDER BY i.id")
+    List<TenantInvoice> findAllByPayosOrderCodeForUpdate(@Param("payosOrderCode") Long payosOrderCode);
 
     Optional<TenantInvoice> findByCode(String code);
 

@@ -2,7 +2,13 @@ package com.sep490.slms2026.security;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.sep490.slms2026.entity.User;
+import com.sep490.slms2026.enums.Role;
+import com.sep490.slms2026.enums.UserStatus;
+import com.sep490.slms2026.repository.UserRepository;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 
@@ -67,6 +73,38 @@ class AuthFlowIntegrationTest {
 
         // đăng nhập lại vẫn bình thường
         json(post("/api/v1/auth/login", "{\"username\":\"manager02\",\"password\":\"123456\"}", null), 200);
+    }
+
+    @Autowired
+    private UserRepository userRepository;
+
+    @Autowired
+    private PasswordEncoder passwordEncoder;
+
+    @Test
+    void disabledAccountIsOnlyRevealedToSomeoneWhoKnowsThePassword() throws Exception {
+        String username = "it-disabled-" + System.nanoTime();
+        User user = new User();
+        user.setUsername(username);
+        user.setFullName("Khách đã trả phòng");
+        user.setPhoneNumber("08" + String.format("%08d", java.util.concurrent.ThreadLocalRandom.current().nextInt(100_000_000)));
+        user.setPassword(passwordEncoder.encode("dung-mat-khau"));
+        user.setRole(Role.ROLE_TENANT);
+        user.setStatus(UserStatus.DISABLE);
+        user.setFirstLogin(false); // đã kích hoạt trước đó, HĐ kết thúc nên bị khoá
+        userRepository.save(user);
+
+        HttpResponse<String> wrongPassword = post("/api/v1/auth/login",
+                "{\"username\":\"" + username + "\",\"password\":\"sai-mat-khau\"}", null);
+        HttpResponse<String> unknownUser = post("/api/v1/auth/login",
+                "{\"username\":\"khong-ton-tai-xyz\",\"password\":\"sai-mat-khau\"}", null);
+        assertThat(wrongPassword.statusCode()).isEqualTo(401);
+        assertThat(message(wrongPassword)).isEqualTo(message(unknownUser));
+
+        HttpResponse<String> rightPassword = post("/api/v1/auth/login",
+                "{\"username\":\"" + username + "\",\"password\":\"dung-mat-khau\"}", null);
+        assertThat(rightPassword.statusCode()).isEqualTo(422); // BusinessException → 422
+        assertThat(message(rightPassword)).contains("ngừng hoạt động");
     }
 
     @Test

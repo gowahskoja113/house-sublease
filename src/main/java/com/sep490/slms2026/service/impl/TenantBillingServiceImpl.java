@@ -288,13 +288,16 @@ public class TenantBillingServiceImpl implements TenantBillingService {
     @Override
     @Transactional
     public void markInvoicePaidByPayosOrderCode(Long payosOrderCode) {
-        payosOrderRepository.findByOrderCode(payosOrderCode).ifPresentOrElse(
+        payosOrderRepository.findByOrderCodeForUpdate(payosOrderCode).ifPresentOrElse(
                 this::handlePayosOrderPaid,
-                () -> tenantInvoiceRepository.findByPayosOrderCode(payosOrderCode).ifPresent(invoice -> {
+                // QR gắn thẳng trên hoá đơn. Cọc onboard có 2 hoá đơn chung orderCode (đã PAID ở markDepositPaid)
+                // nên duyệt cả danh sách; trước đây Optional ném NonUniqueResult và webhook trả success=false.
+                () -> tenantInvoiceRepository.findAllByPayosOrderCodeForUpdate(payosOrderCode).forEach(invoice -> {
                     if (invoice.getStatus() != TenantInvoiceStatus.PAID) {
                         markPaid(invoice, "QR", "VQR-" + payosOrderCode, InvoicePaymentContext.selfQr());
                         saveAndPublishPaidInvoice(invoice, InvoicePaymentContext.selfQr());
-                        log.info("Đã ghi nhận thanh toán hóa đơn tenant orderCode={} (legacy)", payosOrderCode);
+                        log.info("Đã ghi nhận thanh toán hóa đơn tenant {} orderCode={} (legacy)",
+                                invoice.getCode(), payosOrderCode);
                     }
                 }));
     }

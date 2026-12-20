@@ -83,6 +83,10 @@ public class AuthServiceImpl implements AuthService {
                 .orElseThrow(() -> new BadCredentialsException(INVALID_CREDENTIALS));
 
         if (user.getStatus() == UserStatus.DISABLE) {
+            // Chỉ người biết đúng mật khẩu mới được biết tài khoản bị khoá; người khác nhận thông báo chung.
+            if (user.getPassword() == null || !passwordEncoder.matches(request.getPassword(), user.getPassword())) {
+                throw new BadCredentialsException(INVALID_CREDENTIALS);
+            }
             throw new BusinessException(
                 "Tài khoản đã ngừng hoạt động do hợp đồng thuê đã kết thúc. "
               + "Vui lòng liên hệ quản lý nếu bạn cần thuê lại.");

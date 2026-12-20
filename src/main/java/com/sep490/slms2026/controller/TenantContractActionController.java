@@ -7,6 +7,7 @@ import com.sep490.slms2026.security.CustomUserDetails;
 import com.sep490.slms2026.security.SecurityUtils;
 import com.sep490.slms2026.service.TenantContractDocumentService;
 import com.sep490.slms2026.service.TenantOnboardingService;
+import com.sep490.slms2026.service.PropertyAccessService;
 import com.sep490.slms2026.dto.request.ConfirmContractRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -28,6 +29,7 @@ public class TenantContractActionController {
 
     private final TenantOnboardingService tenantOnboardingService;
     private final TenantContractDocumentService tenantContractDocumentService;
+    private final PropertyAccessService propertyAccessService;
 
     private boolean hasRole(CustomUserDetails user, com.sep490.slms2026.enums.Role role) {
         return user.getAuthorities().stream().anyMatch(a -> role.name().equals(a.getAuthority()));
@@ -79,6 +81,7 @@ public class TenantContractActionController {
     @GetMapping("/{id}/available-equipments")
     @PreAuthorize("hasAnyRole('MANAGER','ADMIN')")
     public ResponseEntity<java.util.List<EquipmentItem>> getAvailableEquipments(@PathVariable Long id) {
+        propertyAccessService.assertCanManageContract(id);
         TenantContractResponse contract = tenantOnboardingService.getContract(id);
         return ResponseEntity.ok(contract.getAvailableEquipmentList());
     }
@@ -90,6 +93,7 @@ public class TenantContractActionController {
     @PostMapping("/{id}/document")
     @PreAuthorize("hasAnyRole('MANAGER','ADMIN')")
     public ResponseEntity<TenantContractDocumentResponse> generateDocument(@PathVariable Long id) {
+        propertyAccessService.assertCanManageContract(id);
         return ResponseEntity.ok(tenantContractDocumentService.generateAndStore(id));
     }
 
@@ -100,6 +104,7 @@ public class TenantContractActionController {
     @PostMapping("/{id}/draft-document")
     @PreAuthorize("hasAnyRole('MANAGER','ADMIN')")
     public ResponseEntity<byte[]> generateDraftDocument(@PathVariable Long id) {
+        propertyAccessService.assertCanManageContract(id);
         CustomUserDetails user = SecurityUtils.requireCurrentUser();
         TenantContractResponse contract = tenantContractDocumentService.getContractForUser(
                 id,
@@ -171,6 +176,7 @@ public class TenantContractActionController {
     @PostMapping("/{id}/deposit-payment")
     @PreAuthorize("hasAnyRole('MANAGER','ADMIN')")
     public ResponseEntity<TenantContractResponse> createDepositPayment(@PathVariable Long id) {
+        propertyAccessService.assertCanManageContract(id);
         return ResponseEntity.ok(tenantOnboardingService.createDepositPayment(id));
     }
 
@@ -178,6 +184,7 @@ public class TenantContractActionController {
     @PostMapping("/{id}/check-payment")
     @PreAuthorize("hasAnyRole('MANAGER','ADMIN')")
     public ResponseEntity<TenantContractResponse> checkPayment(@PathVariable Long id) {
+        propertyAccessService.assertCanManageContract(id);
         return ResponseEntity.ok(tenantOnboardingService.syncPaymentStatus(id));
     }
 
@@ -185,6 +192,7 @@ public class TenantContractActionController {
     @PostMapping("/{id}/send-otp")
     @PreAuthorize("hasAnyRole('MANAGER','ADMIN')")
     public ResponseEntity<Map<String, Object>> sendOtp(@PathVariable Long id) {
+        propertyAccessService.assertCanManageContract(id);
         tenantOnboardingService.sendContractConfirmOtp(id);
         return ResponseEntity.ok(Map.of(
                 "success", true,
@@ -197,6 +205,7 @@ public class TenantContractActionController {
     public ResponseEntity<TenantContractResponse> confirm(
             @PathVariable Long id,
             @Valid @RequestBody ConfirmContractRequest request) {
+        propertyAccessService.assertCanManageContract(id);
         return ResponseEntity.ok(tenantOnboardingService.confirmContract(id, request.getOtp()));
     }
 
@@ -220,6 +229,7 @@ public class TenantContractActionController {
     public ResponseEntity<TenantContractResponse> updateDraftContract(
             @PathVariable Long id,
             @Valid @RequestBody com.sep490.slms2026.dto.request.UpdateDraftContractRequest request) {
+        propertyAccessService.assertCanManageContract(id);
         return ResponseEntity.ok(tenantOnboardingService.updateDraftContract(id, request));
     }
 
@@ -229,6 +239,7 @@ public class TenantContractActionController {
     public ResponseEntity<TenantContractResponse> resubmitApproval(
             @PathVariable Long id,
             @Valid @RequestBody com.sep490.slms2026.dto.request.ResubmitApprovalRequest request) {
+        propertyAccessService.assertCanManageContract(id);
         return ResponseEntity.ok(tenantOnboardingService.resubmitApproval(id, request));
     }
 
@@ -236,6 +247,7 @@ public class TenantContractActionController {
     @PostMapping("/{id}/cancel")
     @PreAuthorize("hasAnyRole('MANAGER','ADMIN')")
     public ResponseEntity<Void> cancelContract(@PathVariable Long id) {
+        propertyAccessService.assertCanManageContract(id);
         tenantOnboardingService.cancelContract(id);
         return ResponseEntity.ok().build();
     }
@@ -244,6 +256,7 @@ public class TenantContractActionController {
     @DeleteMapping("/{id}")
     @PreAuthorize("hasAnyRole('MANAGER','ADMIN')")
     public ResponseEntity<Void> deleteContract(@PathVariable Long id) {
+        propertyAccessService.assertCanManageContract(id);
         tenantOnboardingService.deleteContract(id);
         return ResponseEntity.noContent().build();
     }
@@ -256,6 +269,7 @@ public class TenantContractActionController {
     public ResponseEntity<TenantContractResponse> terminateActiveContract(
             @PathVariable Long id,
             @Valid @RequestBody com.sep490.slms2026.dto.request.TerminateContractRequest request) {
+        propertyAccessService.assertCanManageContract(id);
         return ResponseEntity.ok(tenantOnboardingService.terminateActiveContract(id, request));
     }
 
@@ -268,6 +282,7 @@ public class TenantContractActionController {
     public ResponseEntity<TenantContractResponse> assignManager(
             @PathVariable Long id,
             @Valid @RequestBody com.sep490.slms2026.dto.request.AssignContractManagerRequest request) {
+        propertyAccessService.assertCanManageContract(id);
         return ResponseEntity.ok(tenantOnboardingService.assignContractManager(id, request.getManagerId()));
     }
 
@@ -279,6 +294,7 @@ public class TenantContractActionController {
     public ResponseEntity<TenantContractResponse> extendContract(
             @PathVariable Long id,
             @Valid @RequestBody com.sep490.slms2026.dto.request.ExtendContractRequest request) {
+        propertyAccessService.assertCanManageContract(id);
         return ResponseEntity.ok(tenantOnboardingService.extendContract(id, request));
     }
 }

@@ -1,6 +1,6 @@
 # Những điểm cần cải thiện — SLMS2026
 
-Rà soát ngày 2026-12-16, cập nhật trạng thái ngày 2026-12-18 (nhánh `chore/project-improvements`).
+Rà soát ngày 2026-12-16, cập nhật trạng thái ngày 2026-12-20.
 
 Ký hiệu: ✅ đã xong · 🟡 làm một phần · ⏳ chưa làm
 
@@ -16,6 +16,7 @@ Ký hiệu: ✅ đã xong · 🟡 làm một phần · ⏳ chưa làm
 | 8 | Cấu hình (JWT, upload, QR) | ✅ | `155ede4` |
 | 9 | README | ✅ | `6a27f6b` |
 | 10 | `docs/` lẫn lộn | ✅ | `6a27f6b` |
+| 11 | Luồng tiền / kích hoạt / phân quyền theo bản ghi | ✅ | xem mục 11 |
 
 ## 1. File rác trong git ✅
 - Bỏ khỏi index: `node_modules/`, `docs/_xlsx_tmp/`, `hs_err_pid*.log`, `entity_inventory.json`, và thêm vào `.gitignore`.
@@ -26,7 +27,9 @@ Ký hiệu: ✅ đã xong · 🟡 làm một phần · ⏳ chưa làm
 Sửa số liệu: lúc rà soát có **20 file test / 83 test**, không phải 6 file như bản trước ghi.
 Hiện có thêm test cho Flyway enum-check sync, ShedLock, push thông báo sau commit, origin WebSocket, JWT/refresh, luồng đăng nhập, giới hạn upload ZIP/Excel, và `MaintenanceNotifier`.
 
-**Còn thiếu:** test cho phần tính hoá đơn tiền nhà và điện nước, webhook PayOS, và phân quyền `@PreAuthorize`.
+Đã có thêm integration test cho webhook PayOS, kích hoạt hợp đồng đồng thời và phân quyền theo bản ghi (xem mục 11).
+
+**Còn thiếu:** test cho phần tính hoá đơn tiền nhà và điện nước.
 
 ## 3. Schema DB ✅
 - Dùng Flyway:
@@ -88,7 +91,21 @@ Các bug thật phát hiện được khi rà:
 
 ## Việc còn mở
 - Frontend: chuyển sang dùng refresh token và WebSocket, sau đó rút ngắn hạn access token và bỏ SSE.
-- Postman collection chưa có `/auth/refresh` và `/auth/logout-all`.
-- Thông báo lỗi khi đăng nhập vào tài khoản bị khoá hoặc chưa kích hoạt vẫn để lộ việc tài khoản có tồn tại.
+- `POST /auth/tenant-activate/check` (public) cho biết SĐT có tài khoản không, có phải tenant không, có bị khoá không. Đăng nhập bằng SĐT tenant chưa kích hoạt cũng báo "chưa kích hoạt". Đây là lựa chọn UX (tenant chưa có mật khẩu). Muốn giấu thì phải đổi luồng: luôn trả "đã gửi OTP nếu SĐT hợp lệ", và thêm rate limit theo IP/SĐT.
 - Tách 4 service lớn còn lại, và viết test billing trước khi tách.
 - `plan.md` nâng cấp Java 25 có lỗi (dòng 90, bước 4/5 trùng). Việc nâng cấp đã làm xong ở nhánh `modernize/java-*`, nên plan chỉ còn giá trị lịch sử.
+
+## 11. Luồng tiền, kích hoạt hợp đồng, phân quyền theo bản ghi ✅
+Có integration test trên PostgreSQL thật: `service/impl/TenantContractOnboardingIntegrationTest`. Khi viết test, tìm ra và sửa các lỗi sau:
+
+| Lỗi | Hậu quả | Cách sửa |
+|---|---|---|
+| Mọi endpoint `/tenant-contracts/{id}/…` dành cho manager (14 endpoint: xác nhận, huỷ, xoá, chấm dứt, gia hạn, tạo QR cọc…) chỉ kiểm tra role | Manager khu khác thao tác được hợp đồng không phải của mình (IDOR). Test xác nhận: trước khi sửa, huỷ hợp đồng của toà nhà khác vẫn trả **200** | `PropertyAccessService.assertCanManageContract`: ADMIN được tất cả, MANAGER phải là `operationManagerId` của toà nhà |
+| Webhook cọc không khoá dòng hợp đồng | PayOS retry song song thì cả 2 request cùng tạo tài khoản tenant và hoá đơn, request sau vỡ unique. Test tái hiện được mỗi lần chạy | `findByPayosOrderCodeForUpdate` (`SELECT … FOR UPDATE`). Order và hoá đơn PayOS cũng khoá tương tự. `check-payment` thủ công dùng `refresh(…, PESSIMISTIC_WRITE)` sau khi gọi PayOS |
+| Nhánh "legacy" của `markInvoicePaidByPayosOrderCode` dùng `Optional`, trong khi một QR cọc sinh 2 hoá đơn chung orderCode (HD-ONBOARD + HD-RENT kỳ đầu) | Mọi webhook cọc đều ném `NonUniqueResultException`, ghi log lỗi và trả `success:false` cho PayOS (tiền vẫn ghi nhận ở bước trước) | Truy vấn trả `List`, có khoá, duyệt từng hoá đơn |
+| So khớp chữ ký webhook bằng `equalsIgnoreCase` | Rò rỉ chữ ký đúng qua thời gian phản hồi (timing attack, khó khai thác nhưng là lỗi chuẩn) | `MessageDigest.isEqual` |
+| Đăng nhập vào tài khoản DISABLE trả thông báo riêng, không cần mật khẩu | Ai cũng dò được username nào tồn tại và đã bị khoá | Chỉ hiện thông báo riêng khi mật khẩu đúng. Sai mật khẩu thì trả 401 chung. **Lưu ý:** `/tenant-activate/check` (public) vẫn trả NOT_FOUND / NOT_ELIGIBLE / DISABLE theo SĐT, nên đây mới đóng 1 kênh |
+
+Test kích hoạt chạy manager và tenant xác nhận OTP **cùng lúc**: hợp đồng phải ACTIVE, không được kẹt ở AWAITING_CONFIRM. Khoá dòng có sẵn (`findByIdForUpdate`) đã xử lý đúng.
+
+Postman collection có thêm `refresh`, `logout-all` và `me`. `login`/`refresh` tự lưu token vào biến collection.

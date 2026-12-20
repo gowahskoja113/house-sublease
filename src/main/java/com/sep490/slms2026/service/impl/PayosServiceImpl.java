@@ -188,7 +188,10 @@ public class PayosServiceImpl implements PayosService {
             sb.append(k).append("=").append(value);
         }
         String expected = hmacSha256(sb.toString(), checksumKey);
-        return expected.equalsIgnoreCase(signature);
+        // So sánh thời gian hằng (MessageDigest.isEqual) — không để lộ chữ ký đúng qua thời gian phản hồi.
+        return java.security.MessageDigest.isEqual(
+                expected.getBytes(StandardCharsets.US_ASCII),
+                signature.trim().toLowerCase(java.util.Locale.ROOT).getBytes(StandardCharsets.US_ASCII));
     }
 
     private String hmacSha256(String data, String key) {
